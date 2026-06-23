@@ -1,0 +1,25 @@
+# build output
+dist/
+.astro/
+
+# deps
+node_modules/
+
+# logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# env / editor / os
+.env
+.env.production
+.DS_Store
+.vscode/
+
+# working / binary source files (site serves the copy in public/)
+/CV_*.pages
+/CV_*.pdf
+*.bak
+
+# masked Trading assets (kept locally, not deployed/committed)
+private/

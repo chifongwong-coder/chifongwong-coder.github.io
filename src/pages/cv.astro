@@ -1,0 +1,45 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { site } from '../data/site';
+import { experience, education } from '../data/experience';
+const cvUrl = `${import.meta.env.BASE_URL}${site.cvFile}`;
+---
+<BaseLayout title="CV" description="Curriculum vitae of Wong Chi Fong.">
+  <section class="hero" style="margin-bottom:40px">
+    <h1>Curriculum Vitae</h1>
+    <p class="tagline">Research and engineering across deep learning, large-model AI, and quantitative systems.</p>
+    <div class="social">
+      <a class="btn btn-primary" href={cvUrl} target="_blank" rel="noopener">▤ Download PDF</a>
+      <a class="btn" href={site.links.github} target="_blank" rel="noopener">↗ GitHub</a>
+      <a class="btn" href={site.links.linkedin} target="_blank" rel="noopener">↗ LinkedIn</a>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="idx mono">A</span><h2>Experience</h2></div>
+    <div class="tl">
+      {experience.map((r) => (
+        <div class="tl-item">
+          <div class="period">{r.period}</div>
+          <h3>{r.title} · <span class="org">{r.org}</span></h3>
+          <ul>
+            {r.highlights.map((h) => <li>{h}</li>)}
+          </ul>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="idx mono">B</span><h2>Education</h2></div>
+    <div class="tl">
+      {education.map((e) => (
+        <div class="tl-item">
+          <div class="period">{e.period}</div>
+          <h3><span class="org">{e.org}</span></h3>
+          <p class="soft" style="margin:2px 0 0">{e.detail}</p>
+        </div>
+      ))}
+    </div>
+  </section>
+</BaseLayout>

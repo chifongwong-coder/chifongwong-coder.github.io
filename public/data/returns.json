@@ -1,0 +1,29 @@
+{
+  "_schema": "Daily return RATE in percent (%). `us` = US equities, `crypto` = crypto. Use null when a market was closed (e.g. weekends/holidays for US). Sorted ascending by date is not required — the loader sorts.",
+  "_updated": "2026-06-08",
+  "_source": "sample data — replace via manual edit or an automated job that writes this same shape",
+  "entries": [
+    { "date": "2026-05-18", "us": 0.42, "crypto": 1.85 },
+    { "date": "2026-05-19", "us": -0.31, "crypto": -2.10 },
+    { "date": "2026-05-20", "us": 0.88, "crypto": 0.64 },
+    { "date": "2026-05-21", "us": 1.12, "crypto": 3.42 },
+    { "date": "2026-05-22", "us": -0.45, "crypto": -1.27 },
+    { "date": "2026-05-23", "us": null, "crypto": 0.51 },
+    { "date": "2026-05-24", "us": null, "crypto": -0.88 },
+    { "date": "2026-05-25", "us": null, "crypto": 2.03 },
+    { "date": "2026-05-26", "us": 0.67, "crypto": 1.44 },
+    { "date": "2026-05-27", "us": -0.92, "crypto": -3.16 },
+    { "date": "2026-05-28", "us": 0.34, "crypto": 0.78 },
+    { "date": "2026-05-29", "us": 1.56, "crypto": 4.21 },
+    { "date": "2026-05-30", "us": null, "crypto": -1.05 },
+    { "date": "2026-05-31", "us": null, "crypto": 0.33 },
+    { "date": "2026-06-01", "us": -0.18, "crypto": 1.92 },
+    { "date": "2026-06-02", "us": 0.73, "crypto": -0.47 },
+    { "date": "2026-06-03", "us": 0.21, "crypto": 2.66 },
+    { "date": "2026-06-04", "us": -1.04, "crypto": -2.83 },
+    { "date": "2026-06-05", "us": 0.95, "crypto": 1.39 },
+    { "date": "2026-06-06", "us": null, "crypto": 0.72 },
+    { "date": "2026-06-07", "us": null, "crypto": -0.61 },
+    { "date": "2026-06-08", "us": 1.27, "crypto": 2.18 }
+  ]
+}

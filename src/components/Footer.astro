@@ -1,0 +1,14 @@
+---
+import { site } from '../data/site';
+const year = 2026;
+---
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© {year} {site.name} · 黃子峰</span>
+    <span class="mono">
+      <a href={site.links.github}>GitHub</a> ·
+      <a href={site.links.linkedin}>LinkedIn</a> ·
+      <a href="#" class="email-reveal" data-addr={site.email} role="button" aria-label="Show email address">Email</a>
+    </span>
+  </div>
+</footer>

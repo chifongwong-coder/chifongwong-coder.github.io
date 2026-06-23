@@ -1,0 +1,61 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { projects } from '../../data/projects';
+
+export function getStaticPaths() {
+  return projects.map((p) => ({ params: { slug: p.slug }, props: { project: p } }));
+}
+
+const { project: p } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const demoExternal = p.demoUrl ? /^https?:\/\//.test(p.demoUrl) : false;
+const demoHref = p.demoUrl ? (demoExternal ? p.demoUrl : `${base}${p.demoUrl}`) : null;
+---
+<BaseLayout title={p.name} description={p.tagline}>
+  <article class="project-detail">
+    <a href={`${base}/projects`} class="dim mono" style="font-size:0.85rem">← Projects</a>
+
+    <div class="pd-head">
+      <h1>{p.name}</h1>
+      <span class={`badge ${p.status}`}>{p.status}</span>
+    </div>
+    <p class="pd-tagline mono">{p.tagline}</p>
+
+    {(p.demoUrl || (p.links && p.links.length > 0)) && (
+      <div class="pd-cta">
+        {p.demoUrl && (
+          demoExternal ? (
+            <a class="btn btn-primary" href={demoHref} target="_blank" rel="noopener">
+              {p.demoLabel ?? 'Launch demo'} ↗
+            </a>
+          ) : (
+            <a class="btn btn-primary" href={demoHref}>
+              {p.demoLabel ?? 'Launch demo'} →
+            </a>
+          )
+        )}
+        {p.links?.map((l) => (
+          <a class="btn" href={l.url} target="_blank" rel="noopener">↗ {l.label}</a>
+        ))}
+      </div>
+    )}
+
+    <p class="pd-desc">{p.description}</p>
+
+    {p.details && p.details.length > 0 && (
+      <div class="pd-section">
+        <h2>Highlights</h2>
+        <ul class="pd-list">
+          {p.details.map((d) => <li>{d}</li>)}
+        </ul>
+      </div>
+    )}
+
+    <div class="pd-section">
+      <h2>Stack</h2>
+      <div class="tags">
+        {p.stack.map((s) => <span class="tag">{s}</span>)}
+      </div>
+    </div>
+  </article>
+</BaseLayout>

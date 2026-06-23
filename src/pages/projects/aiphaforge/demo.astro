@@ -1,0 +1,664 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+const agents = [
+  { id: 'mom', name: 'MA-Crossover Agent', note: 'Rides momentum, cuts on reversal' },
+  { id: 'rev', name: 'Mean-Reversion Agent', note: 'Buys dips, fades stretches' },
+  { id: 'macro', name: 'Vol-Regime Agent', note: 'Reads regime, de-risks on vol' },
+];
+const regimes = [
+  { id: 'real', name: 'NVDA · Jun 16 2026', note: 'Real 15-min intraday' },
+  { id: 'trend', name: 'Trending', note: 'Synthetic · steady drift' },
+  { id: 'chop', name: 'Choppy', note: 'Synthetic · mean-reverting' },
+  { id: 'crash', name: 'Crash & recover', note: 'Synthetic · shock' },
+];
+---
+<BaseLayout title="AIphaForge · Demo" description="Interactive demo: an agent trades a synthetic market through AIphaForge's honest backtester — latency, fees, and live risk metrics.">
+  <a href={`${base}/projects`} class="dim mono" style="font-size:0.85rem">← Projects</a>
+
+  <section class="af-hero">
+    <h1>Agent Backtest Replay</h1>
+    <p class="tagline">Watch an agent trade a market tick by tick — fills, fees, latency, and 30+ risk metrics, the way AIphaForge runs them.</p>
+    <p class="af-disclaimer mono">Scripted agent · "NVDA" uses real 15-min closes from 2026-06-16; the others are synthetic. The demo reimplements AIphaForge's concepts in-browser — LatencyHook-style delayed fills, a simple bps fee, and a faithful port of Probabilistic Sharpe (Bailey &amp; López de Prado). Note: annualized risk metrics from one short session are illustrative, not a tradeable estimate.</p>
+  </section>
+
+  <div class="af-tabs" role="tablist">
+    <button class="af-tab active" data-tab="agent" type="button" role="tab" aria-selected="true">Agent Replay</button>
+    <button class="af-tab" data-tab="latency" type="button" role="tab" aria-selected="false">Latency Lab</button>
+    <button class="af-tab" data-tab="exec" type="button" role="tab" aria-selected="false">Execution Cost</button>
+  </div>
+
+  <div class="af-tab-panel" data-panel="agent">
+  <div class="af-cfg">
+    <div class="af-group" data-group="agent">
+      <div class="af-label mono">Agent</div>
+      <div class="af-pills">
+        {agents.map((a, i) => (
+          <button class={`af-pill ${i === 0 ? 'active' : ''}`} data-id={a.id} type="button" aria-pressed={i === 0 ? 'true' : 'false'}>
+            <strong>{a.name}</strong><span>{a.note}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+    <div class="af-group" data-group="regime">
+      <div class="af-label mono">Market</div>
+      <div class="af-pills">
+        {regimes.map((r, i) => (
+          <button class={`af-pill ${i === 0 ? 'active' : ''}`} data-id={r.id} type="button" aria-pressed={i === 0 ? 'true' : 'false'}>
+            <strong>{r.name}</strong><span>{r.note}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  </div>
+
+  <div class="af-run">
+    <button id="af-go" class="btn btn-primary" type="button">▶ Run replay</button>
+    <button id="af-reset" class="btn" type="button">Reset</button>
+    <label class="af-speed mono">latency <input type="range" id="af-lat" min="0" max="5" step="1" value="1" /> <span id="af-lat-v">1 bar</span></label>
+    <label class="af-speed mono">fee <input type="range" id="af-fee" min="0" max="20" step="0.5" value="2" /> <span id="af-fee-v">2.0 bps</span></label>
+    <label class="af-speed mono">speed <input type="range" id="af-speed" min="1" max="6" value="3" /></label>
+  </div>
+
+  <div class="af-viz">
+    <div class="af-left">
+      <div class="af-panel">
+        <div class="af-phead mono">Price <span class="dim">· ▲ buy  ▼ sell</span></div>
+        <canvas id="af-price"></canvas>
+      </div>
+      <div class="af-panel">
+        <div class="af-phead mono">Equity curve <span class="dim">· solid = with costs · dashed = frictionless</span></div>
+        <canvas id="af-equity"></canvas>
+      </div>
+    </div>
+    <div class="af-right">
+      <div class="af-panel af-logwrap">
+        <div class="af-phead mono">Agent decisions <span id="af-posline" class="dim">· flat · 0 trades</span></div>
+        <div id="af-log" class="af-log mono"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="af-stats">
+    <div class="af-stat"><span class="mono dim">Equity</span><b id="af-eq">$100,000</b></div>
+    <div class="af-stat"><span class="mono dim">Return</span><b id="af-ret">0.0%</b></div>
+    <div class="af-stat"><span class="mono dim">Sharpe (ann.)</span><b id="af-sharpe">—</b></div>
+    <div class="af-stat"><span class="mono dim">PSR (Sharpe&gt;0)</span><b id="af-psr">—</b></div>
+    <div class="af-stat"><span class="mono dim">Max drawdown</span><b id="af-dd">—</b></div>
+    <div class="af-stat"><span class="mono dim">Win rate</span><b id="af-win">—</b></div>
+    <div class="af-stat"><span class="mono dim">Impl. shortfall</span><b id="af-is">$0</b></div>
+    <div class="af-stat"><span class="mono dim">Fees paid</span><b id="af-fees">$0</b></div>
+    <div class="af-stat"><span class="mono dim">Cost drag</span><b id="af-drag">—</b></div>
+  </div>
+
+  <p class="soft" style="font-size:0.9rem;max-width:760px">
+    Dial <b>latency</b> (how many bars late the agent's order fills) and the <b>fee</b>
+    rate, then re-run: the wider the dashed-to-solid gap, the more those two numbers
+    cost you — surfaced as <b>implementation shortfall</b>, <b>fees</b>, and
+    <b>cost drag</b>. And the <b>PSR</b> (Probabilistic Sharpe Ratio) asks what a naive
+    backtest never does — is this Sharpe real, or could a coin-flip have produced it?
+  </p>
+  </div><!-- /agent panel -->
+
+  <div class="af-tab-panel" data-panel="latency" hidden>
+    <div class="lab-controls">
+      <label class="af-speed mono">latency (bars) <input type="range" id="lat-sel" min="0" max="30" value="6" /></label>
+      <label class="mono lab-ctl">vol
+        <select id="lat-vol">
+          <option value="0.004">low</option>
+          <option value="0.009" selected>medium</option>
+          <option value="0.018">high</option>
+        </select>
+      </label>
+      <span class="mono lab-ctl">dist:
+        <label><input type="radio" name="lat-dist" value="fixed" checked /> fixed</label>
+        <label><input type="radio" name="lat-dist" value="normal" /> normal</label>
+        <label><input type="radio" name="lat-dist" value="uniform" /> uniform</label>
+      </span>
+    </div>
+    <canvas id="lat-canvas"></canvas>
+    <p class="af-disclaimer mono">Illustrative √-latency slippage model for intuition — not engine output.</p>
+    <div class="lab-out" id="lat-out">—</div>
+    <p class="soft" style="font-size:.9rem;max-width:760px">
+      Price diffuses like a random walk, so the longer an agent's decision takes to
+      reach the market, the larger the expected adverse move — slippage grows with
+      <b>√latency</b>. Wider latency distributions (normal / uniform) add tail risk
+      on top. This is why an LLM agent that thinks for seconds cannot be backtested
+      as if it filled instantly.
+    </p>
+  </div>
+
+  <div class="af-tab-panel" data-panel="exec" hidden>
+    <div class="lab-controls">
+      <label class="af-speed mono">order size (% ADV) <input type="range" id="ex-size" min="1" max="50" value="10" /></label>
+      <span class="mono lab-ctl">impact:
+        <label><input type="radio" name="ex-model" value="linear" /> linear</label>
+        <label><input type="radio" name="ex-model" value="sqrt" checked /> square-root</label>
+        <label><input type="radio" name="ex-model" value="power" /> power-law</label>
+      </span>
+    </div>
+    <div class="ex-bar" id="ex-bar"></div>
+    <div class="ex-legend">
+      <span><span class="dot" style="background:#4aa3ff"></span>commission</span>
+      <span><span class="dot" style="background:#19b59b"></span>spread</span>
+      <span><span class="dot" style="background:#f2a33c"></span>market impact</span>
+    </div>
+    <p class="af-disclaimer mono">Illustrative cost decomposition with stylized coefficients — not engine output. The three impact models share one coefficient, so they meet at 100% ADV.</p>
+    <div class="lab-out" id="ex-out">—</div>
+    <p class="soft" style="font-size:.9rem;max-width:760px">
+      Total execution cost = commission + spread + market impact. Commission and
+      spread are roughly fixed per trade, but <b>impact grows with order size</b> —
+      and which model you assume (linear vs square-root vs power-law) changes the cost
+      of large orders dramatically. Square-root is the common empirical default.
+    </p>
+  </div>
+
+  <div class="af-cta">
+    <a class="btn" href="https://github.com/chifongwong-coder/AIphaForge" target="_blank" rel="noopener">GitHub ↗</a>
+    <a class="btn" href={`${base}/projects`}>← All projects</a>
+  </div>
+</BaseLayout>
+
+<style>
+  .af-hero { margin: 14px 0 18px; }
+  .af-hero h1 { font-size: 1.75rem; margin: 0 0 6px; }
+  .af-hero .tagline { margin: 0; }
+  .af-disclaimer { font-size: 0.74rem; color: var(--text-dim); margin: 8px 0 0; }
+
+  .af-cfg { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 14px; }
+  @media (max-width: 720px) { .af-cfg { grid-template-columns: 1fr; } }
+  .af-label { font-size: .8rem; color: var(--text-dim); margin-bottom: 8px; }
+  .af-pills { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .af-pill {
+    text-align: left; border: 1px solid var(--border); background: var(--bg-soft);
+    border-radius: 10px; padding: 9px 12px; cursor: pointer;
+    transition: border-color .15s, background .15s, transform .15s;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .af-pill strong { font-size: .9rem; }
+  .af-pill span { font-size: .75rem; color: var(--text-dim); font-family: var(--mono); }
+  .af-pill:hover { border-color: var(--text-dim); }
+  .af-pill.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-soft)); transform: translateY(-1px); }
+  .af-pill.active strong { color: var(--accent); }
+
+  .af-run { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  .af-speed { font-size: .82rem; color: var(--text-soft); display: flex; align-items: center; gap: 6px; cursor: pointer; min-width: 0; }
+  .af-speed input { width: 90px; min-width: 0; }
+  @media (max-width: 560px) {
+    .af-speed { width: 100%; }
+    .af-speed input { flex: 1; width: auto; }
+  }
+
+  .af-viz { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 820px) { .af-viz { grid-template-columns: 1fr; } }
+  .af-left { display: grid; gap: 16px; }
+  .af-panel { border: 1px solid var(--border); background: var(--bg-card); border-radius: var(--radius); padding: 14px; }
+  .af-phead { font-size: .78rem; color: var(--text-soft); margin-bottom: 10px; }
+  #af-price { width: 100%; height: 230px; display: block; }
+  #af-equity { width: 100%; height: 150px; display: block; }
+  .af-logwrap { display: flex; flex-direction: column; height: 100%; }
+  .af-log { flex: 1; min-height: 300px; max-height: 412px; overflow-y: auto; font-size: .76rem; line-height: 1.5; }
+  .af-log .row { padding: 3px 0; border-bottom: 1px solid var(--border-soft); color: var(--text-soft); }
+  .af-log .t { color: var(--text-dim); }
+  .af-log .buy { color: var(--pos); font-weight: 600; }
+  .af-log .sell { color: var(--neg); font-weight: 600; }
+  .af-log .flat { color: var(--warn); font-weight: 600; }
+
+  .af-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 12px; margin: 6px 0 24px; }
+  .af-stat { border: 1px solid var(--border-soft); border-radius: 10px; padding: 11px 13px; }
+  .af-stat span { display: block; font-size: .72rem; margin-bottom: 4px; }
+  .af-stat b { font-size: 1.18rem; }
+
+  /* tabs */
+  .af-tabs { display: flex; gap: 6px; margin: 6px 0 20px; border-bottom: 1px solid var(--border-soft); }
+  .af-tab { background: none; border: none; border-bottom: 2px solid transparent; color: var(--text-soft); padding: 9px 10px; margin-bottom: -1px; cursor: pointer; font-size: .9rem; }
+  .af-tab:hover { color: var(--text); }
+  .af-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .af-tab-panel[hidden] { display: none; }
+
+  /* labs */
+  .lab-controls { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; margin-bottom: 16px; }
+  .lab-ctl { font-size: .82rem; color: var(--text-soft); }
+  .lab-ctl label { margin: 0 2px; cursor: pointer; }
+  .lab-out { font-family: var(--mono); font-size: .85rem; color: var(--text); margin-top: 12px; }
+  #lat-canvas { width: 100%; height: 300px; display: block; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); }
+  .ex-bar { display: flex; height: 46px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); margin-top: 6px; }
+  .ex-seg { display: flex; align-items: center; justify-content: center; font-size: .72rem; color: #06121f; font-family: var(--mono); min-width: 0; white-space: nowrap; }
+  .ex-legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: .78rem; color: var(--text-soft); margin-top: 12px; }
+  .ex-legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+
+  @media (max-width: 720px) {
+    .af-pill { padding-top: 12px; padding-bottom: 12px; }
+  }
+
+  .af-cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 8px; padding-top: 22px; border-top: 1px solid var(--border-soft); }
+</style>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  let spare = null;
+  const randn = () => {
+    if (spare !== null) { const s = spare; spare = null; return s; }
+    let u = 0, v = 0;
+    while (u === 0) u = Math.random();
+    while (v === 0) v = Math.random();
+    const r = Math.sqrt(-2 * Math.log(u));
+    spare = r * Math.sin(2 * Math.PI * v);
+    return r * Math.cos(2 * Math.PI * v);
+  };
+
+  // standard-normal CDF (for Probabilistic Sharpe Ratio)
+  const erf = (x) => {
+    const t = 1 / (1 + 0.3275911 * Math.abs(x));
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return x >= 0 ? y : -y;
+  };
+  const normcdf = (x) => 0.5 * (1 + erf(x / Math.SQRT2));
+  // Probabilistic Sharpe Ratio vs SR*=0 (Bailey & López de Prado 2012)
+  function psr(rs) {
+    const n = rs.length;
+    if (n < 8) return null;
+    const mu = mean(rs);
+    const m2 = mean(rs.map((r) => (r - mu) ** 2));
+    if (m2 < 1e-14) return null;
+    const sr = mu / Math.sqrt(m2);
+    const m3 = mean(rs.map((r) => (r - mu) ** 3));
+    const m4 = mean(rs.map((r) => (r - mu) ** 4));
+    const skew = m3 / Math.pow(m2, 1.5);
+    const kurt = m4 / (m2 * m2); // normal = 3
+    const denom = Math.sqrt(Math.max(1e-9, 1 - skew * sr + ((kurt - 1) / 4) * sr * sr));
+    return normcdf((sr * Math.sqrt(n - 1)) / denom);
+  }
+
+  let N = 160;              // bars — dynamic, set from the selected series
+  let barTimes = null;      // real timestamps when using market data, else null
+  const SYN_N = 160;        // synthetic series length
+  const EQ0 = 100000;       // starting equity
+  const LOT = 100;          // shares per trade step
+  const MAXPOS = 300;       // max shares
+
+  // Real market data — NVDA 15-minute closes for 2026-06-16 (from the quant_trading cache).
+  const REAL = {
+    ticker: 'NVDA', date: '2026-06-16',
+    times: ["09:30","09:45","10:00","10:15","10:30","10:45","11:00","11:15","11:30","11:45","12:00","12:15","12:30","12:45","13:00","13:15","13:30","13:45","14:00","14:15","14:30","14:45","15:00","15:15","15:30","15:45"],
+    prices: [209.47,208.71,209.54,209.07,209.37,209.33,209.7,209.15,209.09,209.17,209.36,209.29,208.77,209.13,209.2,209.1,209.17,209.43,209.49,209.45,208.92,208.99,208.61,208.93,208.71,207.29],
+  };
+
+  const REGIME = {
+    trend: { drift: 0.0016, vol: 0.010, jump: 0 },
+    chop: { drift: 0.0000, vol: 0.016, jump: 0, revert: 0.05 },
+    crash: { drift: 0.0006, vol: 0.012, jump: -0.16 },
+  };
+
+  // ---------- market ----------
+  function genPrices(regimeId) {
+    const R = REGIME[regimeId];
+    const P = [100];
+    let p = 100;
+    for (let i = 1; i < SYN_N; i++) {
+      let ret = R.drift + R.vol * randn();
+      if (regimeId === 'chop') ret += -R.revert * (p / 100 - 1); // pull to 100
+      if (regimeId === 'crash' && i === Math.floor(SYN_N * 0.4)) ret += R.jump; // one shock
+      p = Math.max(5, p * (1 + ret));
+      P.push(p);
+    }
+    return P;
+  }
+
+  // ---------- agent ----------
+  const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+  function signals(P, i) {
+    const lw = Math.max(4, Math.floor(N / 5));   // long MA window, scaled to series length
+    const sw = Math.max(2, Math.floor(N / 13));  // short MA window
+    const vw = Math.max(4, Math.floor(N / 12));  // vol window
+    const s = (a) => P.slice(Math.max(0, i - a), i + 1);
+    const maS = mean(s(sw)), maL = mean(s(lw));
+    const mom = maS / maL - 1;
+    const dev = P[i] / maL - 1;
+    const rets = [];
+    for (let k = Math.max(1, i - (vw - 1)); k <= i; k++) rets.push(P[k] / P[k - 1] - 1);
+    const vol = Math.sqrt(mean(rets.map((r) => r * r)));
+    return { mom, dev, vol };
+  }
+  // returns { dir: +1 add / -1 cut / 0 hold / -9 flat, why }
+  function decide(agent, sg, pos) {
+    const pct = (x) => (x * 100).toFixed(1) + '%';
+    if (agent === 'mom') {
+      if (sg.mom > 0.002 && pos < MAXPOS) return { dir: 1, why: `momentum +${pct(sg.mom)} → add` };
+      if (sg.mom < -0.002 && pos > 0) return { dir: -1, why: `momentum −${pct(-sg.mom)} → cut` };
+      return { dir: 0, why: `flat momentum (${pct(sg.mom)}) → hold` };
+    }
+    if (agent === 'rev') {
+      if (sg.dev < -0.012 && pos < MAXPOS) return { dir: 1, why: `${pct(sg.dev)} below mean → buy the dip` };
+      if (sg.dev > 0.012 && pos > 0) return { dir: -1, why: `stretched +${pct(sg.dev)} → take profit` };
+      return { dir: 0, why: `near fair value (${pct(sg.dev)}) → hold` };
+    }
+    // macro
+    if (sg.vol > 0.022 && pos > 0) return { dir: -9, why: `vol spike ${pct(sg.vol)} → de-risk to flat` };
+    if (sg.mom > 0.0015 && pos < MAXPOS) return { dir: 1, why: `regime risk-on, mom +${pct(sg.mom)} → add` };
+    if (sg.mom < -0.0015 && pos > 0) return { dir: -1, why: `momentum fading → trim` };
+    return { dir: 0, why: `holding · vol ${pct(sg.vol)}` };
+  }
+
+  // ---------- canvases ----------
+  const priceC = $('af-price'), eqC = $('af-equity');
+  function fit(c) {
+    const dpr = window.devicePixelRatio || 1;
+    const r = c.getBoundingClientRect();
+    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: c.getContext('2d'), w: r.width, h: r.height };
+  }
+
+  function drawPrice(P, upto, trades) {
+    const { ctx, w, h } = fit(priceC);
+    ctx.clearRect(0, 0, w, h);
+    const pad = 8;
+    const lo = Math.min(...P) * 0.998, hi = Math.max(...P) * 1.002;
+    const X = (i) => lerp(pad, w - pad, i / (N - 1));
+    const Y = (p) => lerp(h - pad, pad, (p - lo) / (hi - lo));
+    // line up to `upto`
+    ctx.strokeStyle = 'rgba(120,170,255,0.9)'; ctx.lineWidth = 1.6; ctx.beginPath();
+    for (let i = 0; i <= upto; i++) { const x = X(i), y = Y(P[i]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.stroke();
+    // future (faded)
+    ctx.strokeStyle = 'rgba(120,170,255,0.12)'; ctx.beginPath();
+    for (let i = upto; i < N; i++) { const x = X(i), y = Y(P[i]); i === upto ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+    ctx.stroke();
+    // trade markers
+    for (const t of trades) {
+      if (t.i > upto) continue;
+      const x = X(t.i), y = Y(P[t.i]);
+      ctx.fillStyle = t.side > 0 ? '#2ecc71' : '#ff5c5c';
+      ctx.beginPath();
+      if (t.side > 0) { ctx.moveTo(x, y + 9); ctx.lineTo(x - 4, y + 16); ctx.lineTo(x + 4, y + 16); }
+      else { ctx.moveTo(x, y - 9); ctx.lineTo(x - 4, y - 16); ctx.lineTo(x + 4, y - 16); }
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  function drawEquity(series, ideal, upto) {
+    const { ctx, w, h } = fit(eqC);
+    ctx.clearRect(0, 0, w, h);
+    const pad = 8;
+    const vals = series.slice(0, upto + 1);
+    const ivals = ideal.slice(0, upto + 1);
+    const lo = Math.min(EQ0, ...vals, ...ivals) * 0.999;
+    const hi = Math.max(EQ0, ...vals, ...ivals) * 1.001;
+    const X = (k) => lerp(pad, w - pad, k / (N - 1));
+    const Y = (v) => lerp(h - pad, pad, (v - lo) / (hi - lo));
+    // baseline
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.beginPath();
+    ctx.moveTo(pad, Y(EQ0)); ctx.lineTo(w - pad, Y(EQ0)); ctx.stroke();
+    // shade the gap between frictionless and with-costs — the return eaten by latency + fees
+    if (vals.length > 1) {
+      ctx.beginPath();
+      ivals.forEach((v, k) => { const x = X(k), y = Y(v); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      for (let k = vals.length - 1; k >= 0; k--) ctx.lineTo(X(k), Y(vals[k]));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,92,92,0.13)';
+      ctx.fill();
+    }
+    // frictionless (ideal) — faded dashed ghost
+    ctx.strokeStyle = 'rgba(150,170,255,0.40)'; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3]); ctx.beginPath();
+    ivals.forEach((v, k) => { const x = X(k), y = Y(v); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke(); ctx.setLineDash([]);
+    // honest (with costs) — solid
+    const up = vals[vals.length - 1] >= EQ0;
+    ctx.strokeStyle = up ? '#2ecc71' : '#ff5c5c'; ctx.lineWidth = 1.8; ctx.beginPath();
+    vals.forEach((v, k) => { const x = X(k), y = Y(v); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+
+  // ---------- state ----------
+  const sel = { agent: 'mom', regime: 'real' };
+  let P, eq, eqIdeal, trades, log, raf = 0, running = false;
+  let i, cash, cashI, pos, avgCost, fees, wins, losses, peak, maxdd, rets, isCost, started;
+
+  function readSel() {
+    document.querySelectorAll('.af-group').forEach((g) => {
+      const a = g.querySelector('.af-pill.active');
+      if (a) sel[g.getAttribute('data-group')] = a.getAttribute('data-id');
+    });
+  }
+  function fmt(n) { return '$' + Math.round(n).toLocaleString('en-US'); }
+  function barTime(k) {
+    if (barTimes && barTimes[k]) return barTimes[k];
+    const m = 9 * 60 + 30 + k * 2; // synthetic: 2-min bars from 09:30
+    return String((m / 60 | 0) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  }
+
+  function reset(regen) {
+    cancelAnimationFrame(raf); running = false;
+    readSel();
+    if (regen || !P) {
+      if (sel.regime === 'real') { P = REAL.prices.slice(); barTimes = REAL.times; }
+      else { P = genPrices(sel.regime); barTimes = null; }
+    }
+    N = P.length;
+    eq = new Array(N).fill(EQ0);
+    eqIdeal = new Array(N).fill(EQ0);
+    trades = []; log = [];
+    i = 0; cash = EQ0; cashI = EQ0; pos = 0; avgCost = 0; fees = 0; isCost = 0;
+    wins = 0; losses = 0; peak = EQ0; maxdd = 0; rets = []; started = false;
+    $('af-log').innerHTML = '';
+    drawPrice(P, 0, trades); drawEquity(eq, eqIdeal, 0);
+    updateStats();
+    $('af-go').textContent = '▶ Run replay';
+  }
+
+  function execTrade(side, units, why) {
+    const latBars = +$('af-lat').value;
+    const fillIdx = Math.min(N - 1, i + latBars);
+    const px = P[fillIdx];
+    const shares = side * units * LOT;
+    isCost += (px - P[i]) * shares; // implementation shortfall: fill price vs decision price
+    // realized PnL when reducing
+    if (side < 0 && pos > 0) {
+      const sold = Math.min(pos, units * LOT);
+      const pnl = (px - avgCost) * sold;
+      pnl >= 0 ? wins++ : losses++;
+    }
+    if (side > 0) {
+      const newPos = pos + shares;
+      avgCost = newPos > 0 ? (avgCost * pos + px * shares) / newPos : px;
+      pos = newPos;
+    } else {
+      pos = Math.max(0, pos + shares);
+      if (pos === 0) avgCost = 0;
+    }
+    const fee = (+$('af-fee').value / 1e4) * Math.abs(shares) * px;
+    fees += fee;
+    cash -= shares * px + fee;
+    cashI -= shares * P[i]; // frictionless book: instant fill at decision price, no fee
+    trades.push({ i, side });
+    const cls = side > 0 ? 'buy' : 'sell';
+    const label = side > 0 ? 'BUY' : 'SELL';
+    log.push(`<div class="row"><span class="t">${barTime(i)}</span> <span class="${cls}">${label} ${units * LOT}@${px.toFixed(2)}</span> · ${why}</div>`);
+  }
+  function flatten(why) {
+    if (pos <= 0) return;
+    execTrade(-1, pos / LOT, why);
+  }
+
+  function updateStats() {
+    const cur = eq[Math.max(0, i - 1)] || EQ0;
+    $('af-eq').textContent = fmt(cur);
+    const ret = cur / EQ0 - 1;
+    const re = $('af-ret'); re.textContent = (ret * 100).toFixed(2) + '%';
+    re.style.color = ret >= 0 ? '#2ecc71' : '#ff5c5c';
+    if (rets.length > 2) {
+      const mu = mean(rets), sd = Math.sqrt(mean(rets.map((r) => (r - mu) ** 2))) || 1e-9;
+      const barsPerDay = sel.regime === 'real' ? 26 : 195; // real NVDA = 15-min bars; synthetic = 2-min
+      $('af-sharpe').textContent = (mu / sd * Math.sqrt(252 * barsPerDay)).toFixed(2);
+    }
+    const p = psr(rets), pe = $('af-psr');
+    if (p === null) { pe.textContent = '—'; pe.style.color = ''; }
+    else { pe.textContent = Math.round(p * 100) + '%'; pe.style.color = p > 0.9 ? '#2ecc71' : p > 0.6 ? '#d29922' : '#ff5c5c'; }
+    $('af-dd').textContent = (-maxdd * 100).toFixed(1) + '%';
+    const closed = wins + losses;
+    $('af-win').textContent = closed ? Math.round(wins / closed * 100) + '%' : '—';
+    $('af-is').textContent = fmt(isCost);
+    $('af-fees').textContent = fmt(fees);
+    const idx = Math.max(0, i - 1);
+    const drag = (eq[idx] - eqIdeal[idx]) / EQ0 * 100;
+    const de = $('af-drag');
+    de.textContent = (drag >= 0 ? '+' : '') + drag.toFixed(2) + '%';
+    de.style.color = drag < -0.01 ? '#ff5c5c' : drag > 0.01 ? '#2ecc71' : '';
+    $('af-posline').textContent = ' · ' + (pos > 0 ? pos + ' sh @ ' + avgCost.toFixed(1) : 'flat') + ' · ' + trades.length + ' trades';
+  }
+
+  function flushLog() {
+    const el = $('af-log');
+    el.innerHTML = log.slice(-60).join('');
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function tick() {
+    const speed = +$('af-speed').value;
+    const warm = Math.max(4, Math.floor(N / 5));
+    for (let s = 0; s < speed; s++) {
+      if (i >= N) { finish(); return; }
+      if (i >= warm) {
+        const sg = signals(P, i);
+        const d = decide(sel.agent, sg, pos);
+        if (d.dir === 1) execTrade(1, 1, d.why);
+        else if (d.dir === -1) execTrade(-1, 1, d.why);
+        else if (d.dir === -9) flatten(d.why);
+      }
+      // mark to market
+      const e = cash + pos * P[i];
+      eq[i] = e;
+      eqIdeal[i] = cashI + pos * P[i];
+      if (pos !== 0) started = true;
+      // only accumulate returns once the strategy has taken its first position —
+      // skipping the flat warmup avoids polluting Sharpe/PSR with leading 0-returns
+      if (i > 0 && started) rets.push(e / (eq[i - 1] || EQ0) - 1);
+      peak = Math.max(peak, e);
+      maxdd = Math.min(maxdd, e / peak - 1);
+      i++;
+    }
+    drawPrice(P, i - 1, trades);
+    drawEquity(eq, eqIdeal, i - 1);
+    flushLog();
+    updateStats();
+    if (running) raf = requestAnimationFrame(tick);
+  }
+
+  function finish() {
+    running = false;
+    $('af-go').textContent = '▶ Run replay';
+    flatten('end of session → close out');
+    eq[N - 1] = cash + pos * P[N - 1];
+    eqIdeal[N - 1] = cashI + pos * P[N - 1];
+    drawPrice(P, N - 1, trades); drawEquity(eq, eqIdeal, N - 1); flushLog(); updateStats();
+  }
+
+  function run() {
+    if (running) { running = false; cancelAnimationFrame(raf); $('af-go').textContent = '▶ Resume'; return; }
+    if (i >= N || i === 0) reset(false);
+    running = true; $('af-go').textContent = '⏸ Pause';
+    raf = requestAnimationFrame(tick);
+  }
+
+  // ---------- wire ----------
+  document.querySelectorAll('.af-group').forEach((g) => {
+    g.querySelectorAll('.af-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        g.querySelectorAll('.af-pill').forEach((p) => { p.classList.remove('active'); p.setAttribute('aria-pressed', 'false'); });
+        pill.classList.add('active');
+        pill.setAttribute('aria-pressed', 'true');
+        reset(true);
+      });
+    });
+  });
+  $('af-go').addEventListener('click', run);
+  $('af-reset').addEventListener('click', () => reset(true));
+  const updFric = () => {
+    const lb = +$('af-lat').value;
+    $('af-lat-v').textContent = lb === 0 ? 'instant' : lb + (lb === 1 ? ' bar' : ' bars');
+    $('af-fee-v').textContent = (+$('af-fee').value).toFixed(1) + ' bps';
+  };
+  ['af-lat', 'af-fee'].forEach((id) => {
+    $(id).addEventListener('input', updFric);
+    $(id).addEventListener('change', () => reset(false));
+  });
+  updFric();
+  // ---------- tabs ----------
+  const tabs = document.querySelectorAll('.af-tab');
+  const panels = document.querySelectorAll('.af-tab-panel');
+  tabs.forEach((t) => t.addEventListener('click', () => {
+    tabs.forEach((x) => { const on = x === t; x.classList.toggle('active', on); x.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    const id = t.getAttribute('data-tab');
+    // leaving the agent tab while a replay runs would drive the rAF loop against a hidden canvas — pause it
+    if (id !== 'agent' && running) {
+      running = false; cancelAnimationFrame(raf); $('af-go').textContent = '▶ Resume';
+    }
+    panels.forEach((p) => { p.hidden = p.getAttribute('data-panel') !== id; });
+    if (id === 'latency') drawLatency();
+    if (id === 'exec') drawExec();
+  }));
+
+  // ---------- latency lab ----------
+  function drawLatency() {
+    const cnv = $('lat-canvas'); if (!cnv) return;
+    const { ctx, w, h } = fit(cnv); ctx.clearRect(0, 0, w, h);
+    const vol = +$('lat-vol').value;
+    const dist = document.querySelector('input[name="lat-dist"]:checked').value;
+    const distMul = dist === 'fixed' ? 1 : dist === 'normal' ? 1.15 : 1.25;
+    const maxLat = 30, pad = { l: 48, r: 14, t: 14, b: 28 };
+    const slipAt = (lat) => vol * Math.sqrt(lat) * 1e4 * distMul;
+    const maxBps = slipAt(maxLat) * 1.1 || 1;
+    const X = (lat) => lerp(pad.l, w - pad.r, lat / maxLat);
+    const Y = (b) => lerp(h - pad.b, pad.t, b / maxBps);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '10px ui-monospace, monospace';
+    for (let g = 0; g <= 4; g++) {
+      const b = maxBps * g / 4, y = Y(b);
+      ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+      ctx.fillText(b.toFixed(0) + 'bps', 6, y + 3);
+    }
+    ctx.fillText('0', pad.l - 2, h - 10); ctx.fillText(maxLat + ' bars', w - pad.r - 44, h - 10);
+    ctx.strokeStyle = '#f2a33c'; ctx.lineWidth = 2; ctx.beginPath();
+    for (let lat = 0; lat <= maxLat; lat += 0.5) { const x = X(lat), y = Y(slipAt(lat)); lat ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.stroke();
+    const sel = +$('lat-sel').value, sx = X(sel), sy = Y(slipAt(sel));
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.setLineDash([3, 3]); ctx.beginPath();
+    ctx.moveTo(sx, h - pad.b); ctx.lineTo(sx, sy); ctx.lineTo(pad.l, sy); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx, sy, 4, 0, Math.PI * 2); ctx.fill();
+    $('lat-out').textContent = `≈ ${slipAt(sel).toFixed(1)} bps · 1σ price move at ${sel}-bar latency · ${dist} dist · ${(vol * 100).toFixed(1)}%/bar vol`;
+  }
+
+  // ---------- execution cost ----------
+  function drawExec() {
+    const bar = $('ex-bar'); if (!bar) return;
+    const model = document.querySelector('input[name="ex-model"]:checked').value;
+    const frac = +$('ex-size').value / 100;
+    const commission = 2, spread = 4, k = 9;
+    const impact = model === 'linear' ? k * frac : model === 'sqrt' ? k * Math.sqrt(frac) : k * Math.pow(frac, 0.6);
+    const total = commission + spread + impact;
+    const seg = (bps, color, label) =>
+      `<div class="ex-seg" style="flex:${bps} 0 0;background:${color}">${bps / total > 0.12 ? label + ' ' + bps.toFixed(1) : ''}</div>`;
+    bar.innerHTML = seg(commission, '#4aa3ff', 'comm') + seg(spread, '#19b59b', 'spread') + seg(impact, '#f2a33c', 'impact');
+    const notional = 1000000;
+    $('ex-out').textContent = `Total ≈ ${total.toFixed(1)} bps · $${Math.round(total / 1e4 * notional).toLocaleString('en-US')} on a $1M order (commission ${commission} + spread ${spread} + impact ${impact.toFixed(1)})`;
+  }
+
+  ['lat-sel', 'lat-vol'].forEach((id) => $(id).addEventListener('input', drawLatency));
+  document.querySelectorAll('input[name="lat-dist"]').forEach((r) => r.addEventListener('change', drawLatency));
+  $('ex-size').addEventListener('input', drawExec);
+  document.querySelectorAll('input[name="ex-model"]').forEach((r) => r.addEventListener('change', drawExec));
+
+  window.addEventListener('resize', () => {
+    if (!running && P) { drawPrice(P, i - 1, trades); drawEquity(eq, eqIdeal, i - 1); }
+    const lp = document.querySelector('.af-tab-panel[data-panel="latency"]');
+    const ep = document.querySelector('.af-tab-panel[data-panel="exec"]');
+    if (lp && !lp.hidden) drawLatency();
+    if (ep && !ep.hidden) drawExec();
+  });
+
+  reset(true);
+</script>

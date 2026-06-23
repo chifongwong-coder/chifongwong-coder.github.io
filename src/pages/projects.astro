@@ -1,0 +1,44 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { projects } from '../data/projects';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+// Any project with a showcase/demo jumps straight there, skipping the detail page.
+// Internal demo (/...) opens in-page; external demo (https://...) opens in a new tab.
+const cardHref = (p) =>
+  p.demoUrl ? (p.demoUrl.startsWith('/') ? `${base}${p.demoUrl}` : p.demoUrl) : `${base}/projects/${p.slug}`;
+const cardExternal = (p) => !!(p.demoUrl && !p.demoUrl.startsWith('/'));
+const cardCue = (p) =>
+  !p.demoUrl ? 'View details →' : p.demoUrl.startsWith('/') ? 'Open interactive demo →' : 'Get it on the Chrome Web Store ↗';
+---
+<BaseLayout title="Projects" description="Engineering and research projects: AI agent frameworks, quantitative backtesting, NAS, generative models.">
+  <section class="hero" style="margin-bottom:40px">
+    <h1>Projects</h1>
+    <p class="tagline">
+      Systems I build — spanning agentic AI infrastructure, quantitative
+      trading engines, and research prototypes.
+    </p>
+  </section>
+
+  <section class="section">
+    <div class="grid grid-2">
+      {projects.map((p) => (
+        <a
+          href={cardHref(p)}
+          class="card project-card project-link"
+          {...(cardExternal(p) ? { target: '_blank', rel: 'noopener' } : {})}
+        >
+          <div class="ptop">
+            <h3>{p.name}</h3>
+            <span class={`badge ${p.status}`}>{p.status}</span>
+          </div>
+          <p class="pt mono">{p.tagline}</p>
+          <p>{p.description}</p>
+          <div class="tags">
+            {p.stack.map((s) => <span class="tag">{s}</span>)}
+          </div>
+          <div class="pd-more mono">{cardCue(p)}</div>
+        </a>
+      ))}
+    </div>
+  </section>
+</BaseLayout>

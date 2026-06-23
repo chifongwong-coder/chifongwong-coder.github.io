@@ -1,0 +1,498 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+// Accuracy ceilings are real CIFAR-10 figures from the literature.
+const spaces = [
+  { id: 'chain', name: 'Chain CNN', blocks: 'Conv · Pool · Skip · top ≈93%' },
+  { id: 'mbconv', name: 'MBConv (mobile)', blocks: 'MBConv · SE · top ≈96%' },
+  { id: 'nasnet', name: 'NASNet cell', blocks: 'Normal/Reduction cells · top ≈97.4%' },
+  { id: 'nb201', name: 'NAS-Bench-201 cell', blocks: '5 ops · best 94.37% of 15,625' },
+];
+const algos = [
+  { id: 'random', name: 'Random Search', note: 'Uniform sampling — strong baseline' },
+  { id: 'evo', name: 'Regularized Evolution', note: 'Mutate the best survivors' },
+  { id: 'rl', name: 'RL Controller', note: 'Policy explores then exploits' },
+  { id: 'bo', name: 'Bayesian Optimization', note: 'Sample-efficient, guided' },
+];
+// Costs and fidelity (Spearman ρ) are real published CIFAR-10 ballparks.
+const evals = [
+  { id: 'full', name: 'Full Training', note: '≈0.7 GPU-h/arch · exact ranking' },
+  { id: 'early', name: 'Early-Stop (≈12 ep)', note: '≈0.05 GPU-h · ρ≈0.85' },
+  { id: 'supernet', name: 'Weight-Sharing Supernet', note: 'one-time train · ρ≈0.4' },
+  { id: 'zero', name: 'Zero-Cost Proxy', note: '~seconds/arch · ρ≈0.82' },
+];
+---
+<BaseLayout title="NAS Platform · Demo" description="Interactive demo: decoupled neural architecture search — swap the search space, algorithm, and evaluation independently.">
+  <a href={`${base}/projects`} class="dim mono" style="font-size:0.85rem">← Projects</a>
+
+  <section class="nas-hero">
+    <h1>Decoupled Neural Architecture Search</h1>
+    <p class="tagline">NAS split into three independent parts — pick one of each and run a live search.</p>
+    <p class="nas-disclaimer mono">Simulated search · accuracy ceilings and evaluator costs/fidelity are real CIFAR-10 figures (NAS-Bench-201, NASNet, zero-cost proxies); the per-run landscape is illustrative.</p>
+  </section>
+
+  <!-- configurator -->
+  <div class="nas-cfg">
+    <div class="nas-group" data-group="space">
+      <div class="nas-label mono">01 · Search space</div>
+      <div class="nas-pills">
+        {spaces.map((s, i) => (
+          <button class={`nas-pill ${i === 0 ? 'active' : ''}`} data-id={s.id} type="button" aria-pressed={i === 0 ? 'true' : 'false'}>
+            <strong>{s.name}</strong><span>{s.blocks}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+    <div class="nas-group" data-group="algo">
+      <div class="nas-label mono">02 · Search algorithm</div>
+      <div class="nas-pills">
+        {algos.map((a, i) => (
+          <button class={`nas-pill ${i === 0 ? 'active' : ''}`} data-id={a.id} type="button" aria-pressed={i === 0 ? 'true' : 'false'}>
+            <strong>{a.name}</strong><span>{a.note}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+    <div class="nas-group" data-group="eval">
+      <div class="nas-label mono">03 · Evaluation</div>
+      <div class="nas-pills">
+        {evals.map((e, i) => (
+          <button class={`nas-pill ${i === 0 ? 'active' : ''}`} data-id={e.id} type="button" aria-pressed={i === 0 ? 'true' : 'false'}>
+            <strong>{e.name}</strong><span>{e.note}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  </div>
+
+  <div class="nas-run">
+    <button id="nas-go" class="btn btn-primary" type="button">▶ Run search</button>
+    <button id="nas-reset" class="btn" type="button">Reset</button>
+    <span id="nas-caption" class="mono dim"></span>
+  </div>
+
+  <!-- visualization -->
+  <div class="nas-viz">
+    <div class="nas-panel">
+      <div class="nas-panel-head mono">Search landscape <span class="dim">· each dot is one architecture tried</span></div>
+      <canvas id="nas-land"></canvas>
+    </div>
+    <div class="nas-panel">
+      <div class="nas-panel-head mono">Best accuracy vs. GPU-hours spent</div>
+      <canvas id="nas-chart"></canvas>
+    </div>
+  </div>
+
+  <div class="nas-stats">
+    <div class="nas-stat"><span class="mono dim">Architectures tried</span><b id="nas-n">0</b></div>
+    <div class="nas-stat"><span class="mono dim">GPU-hours used</span><b id="nas-cost">0.0</b></div>
+    <div class="nas-stat"><span class="mono dim">Best accuracy found</span><b id="nas-acc">—</b></div>
+    <div class="nas-stat"><span class="mono dim">Wall-clock (8 GPUs)</span><b id="nas-wall">—</b></div>
+  </div>
+
+  <!-- how the three parts decouple (reference, below the interactive part) -->
+  <h2 class="nas-how mono">How the three parts decouple</h2>
+  <div class="nas-pipe">
+    <div class="nas-mod" data-k="space">
+      <span class="nas-num mono">01</span>
+      <h3>Search Space</h3>
+      <p>What architectures exist — the building blocks and how they connect.</p>
+    </div>
+    <div class="nas-arrow">→</div>
+    <div class="nas-mod" data-k="algo">
+      <span class="nas-num mono">02</span>
+      <h3>Search Algorithm</h3>
+      <p>How to decide which architecture to try next.</p>
+    </div>
+    <div class="nas-arrow">→</div>
+    <div class="nas-mod" data-k="eval">
+      <span class="nas-num mono">03</span>
+      <h3>Evaluation</h3>
+      <p>How to score a candidate — accurately, or cheaply.</p>
+    </div>
+  </div>
+
+  <p class="soft" style="font-size:0.9rem;max-width:760px">
+    Notice the trade-off: cheap evaluators let an algorithm try far more
+    architectures per GPU-hour but rank them more noisily, so the model they
+    finally pick can be slightly worse. The space sets the ceiling, the algorithm
+    decides where to look, the evaluator decides how accurately — and you can mix
+    any combination.
+  </p>
+
+  <div class="nas-cta">
+    <a class="btn" href={`${base}/projects`}>← All projects</a>
+  </div>
+</BaseLayout>
+
+<style>
+  .nas-hero { margin: 14px 0 18px; }
+  .nas-hero h1 { font-size: 1.75rem; margin: 0 0 6px; }
+  .nas-hero .tagline { margin: 0; }
+  .nas-disclaimer { font-size: 0.74rem; color: var(--text-dim); margin: 8px 0 0; }
+  .nas-how { font-size: 0.85rem; color: var(--text-dim); margin: 36px 0 14px; font-weight: 600; }
+
+  .nas-pipe {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 28px;
+  }
+  .nas-mod {
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    border-radius: var(--radius);
+    padding: 18px;
+    position: relative;
+    overflow: hidden;
+  }
+  .nas-mod::before {
+    content: '';
+    position: absolute; inset: 0 0 auto 0; height: 2px;
+    background: linear-gradient(90deg, var(--accent), transparent);
+    opacity: .7;
+  }
+  .nas-num { color: var(--accent); font-size: .8rem; }
+  .nas-mod h3 { margin: 6px 0 6px; font-size: 1.05rem; }
+  .nas-mod p { margin: 0; color: var(--text-soft); font-size: .9rem; }
+  .nas-arrow { align-self: center; color: var(--text-dim); font-size: 1.4rem; }
+  @media (max-width: 720px) {
+    .nas-pipe { grid-template-columns: 1fr; }
+    .nas-arrow { transform: rotate(90deg); }
+  }
+
+  .nas-cfg { display: grid; gap: 14px; margin-bottom: 18px; }
+  .nas-label { font-size: .8rem; color: var(--text-dim); margin-bottom: 8px; }
+  .nas-pills { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .nas-pill {
+    text-align: left;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    border-radius: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s, transform .15s;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .nas-pill strong { font-size: .92rem; }
+  .nas-pill span { font-size: .76rem; color: var(--text-dim); font-family: var(--mono); }
+  .nas-pill:hover { border-color: var(--text-dim); }
+  .nas-pill.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg-soft));
+    transform: translateY(-1px);
+  }
+  .nas-pill.active strong { color: var(--accent); }
+
+  .nas-run { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+  #nas-caption { font-size: .82rem; }
+
+  .nas-viz { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
+  @media (max-width: 720px) { .nas-viz { grid-template-columns: 1fr; } }
+  .nas-panel { border: 1px solid var(--border); background: var(--bg-card); border-radius: var(--radius); padding: 14px; }
+  .nas-panel-head { font-size: .78rem; color: var(--text-soft); margin-bottom: 10px; }
+  .nas-panel canvas { width: 100%; height: 264px; display: block; border-radius: 8px; }
+
+  .nas-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 8px 0 26px; }
+  @media (max-width: 720px) { .nas-stats { grid-template-columns: repeat(2, 1fr); } }
+  .nas-stat { border: 1px solid var(--border-soft); border-radius: 10px; padding: 12px 14px; }
+  .nas-stat span { display: block; font-size: .72rem; margin-bottom: 4px; }
+  .nas-stat b { font-size: 1.3rem; }
+
+  @media (max-width: 720px) {
+    .nas-pill { padding-top: 12px; padding-bottom: 12px; }
+  }
+
+  .nas-cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 8px; padding-top: 22px; border-top: 1px solid var(--border-soft); }
+</style>
+
+<script>
+  // ---------- config ----------
+  // ceil = real best CIFAR-10 accuracy reachable in that space; base/landscape are illustrative.
+  const SPACE = {
+    chain: { ceil: 93.0, base: 84, bumps: 3, seed: 11 },
+    mbconv: { ceil: 96.0, base: 87, bumps: 4, seed: 23 },
+    nasnet: { ceil: 97.4, base: 88, bumps: 5, seed: 37 },
+    nb201: { ceil: 94.37, base: 85, bumps: 4, seed: 53 },
+  };
+  // cost = real GPU-h per architecture; noise (acc %-pt std) reflects each method's
+  // published rank fidelity — note zero-cost (ρ≈0.82) ranks better than a naive supernet (ρ≈0.4).
+  const EVAL = {
+    full: { cost: 0.7, noise: 0.15, upfront: 0 },
+    early: { cost: 0.05, noise: 1.0, upfront: 0 },
+    supernet: { cost: 0.002, noise: 2.6, upfront: 4 },
+    zero: { cost: 0.0005, noise: 1.4, upfront: 0 },
+  };
+  const BUDGET = 30;      // GPU-hours
+  const MAX_ITERS = 700;
+
+  // ---------- helpers ----------
+  const mulberry32 = (a) => () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  let nrm_spare = null;
+  const randn = () => {
+    if (nrm_spare !== null) { const s = nrm_spare; nrm_spare = null; return s; }
+    let u = 0, v = 0;
+    while (u === 0) u = Math.random();
+    while (v === 0) v = Math.random();
+    const r = Math.sqrt(-2 * Math.log(u));
+    nrm_spare = r * Math.sin(2 * Math.PI * v);
+    return r * Math.cos(2 * Math.PI * v);
+  };
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  // accuracy gradient (blue -> teal -> green -> yellow)
+  const STOPS = [
+    [0.0, [31, 42, 77]], [0.4, [31, 111, 139]], [0.7, [25, 181, 155]],
+    [0.88, [134, 214, 71]], [1.0, [242, 232, 92]],
+  ];
+  const grad = (t) => {
+    t = clamp(t, 0, 1);
+    for (let i = 1; i < STOPS.length; i++) {
+      if (t <= STOPS[i][0]) {
+        const [t0, c0] = STOPS[i - 1], [t1, c1] = STOPS[i];
+        const f = (t - t0) / (t1 - t0);
+        return [0, 1, 2].map((j) => Math.round(lerp(c0[j], c1[j], f)));
+      }
+    }
+    return STOPS[STOPS.length - 1][1];
+  };
+
+  // ---------- landscape ----------
+  let centers = [], curSpace = 'chain';
+  function buildLandscape(spaceId) {
+    const sp = SPACE[spaceId];
+    const rng = mulberry32(sp.seed);
+    centers = [];
+    for (let i = 0; i < sp.bumps; i++) {
+      centers.push({
+        x: 0.12 + rng() * 0.76,
+        y: 0.12 + rng() * 0.76,
+        h: 0.55 + rng() * 0.45,
+        w: 0.04 + rng() * 0.06,
+      });
+    }
+    // make one dominant peak the global optimum
+    centers[0].h = 1.0;
+    curSpace = spaceId;
+  }
+  // raw field in [0,1]
+  function field(x, y) {
+    let v = 0;
+    for (const c of centers) {
+      const d2 = (x - c.x) ** 2 + (y - c.y) ** 2;
+      v += c.h * Math.exp(-d2 / (2 * c.w));
+    }
+    return v;
+  }
+  let fieldMax = 1;
+  function calibrate() {
+    fieldMax = 0;
+    for (let i = 0; i <= 40; i++)
+      for (let j = 0; j <= 40; j++)
+        fieldMax = Math.max(fieldMax, field(i / 40, j / 40));
+  }
+  function trueAcc(x, y) {
+    const sp = SPACE[curSpace];
+    return sp.base + (sp.ceil - sp.base) * (field(x, y) / fieldMax);
+  }
+  function accNorm(acc) {
+    const sp = SPACE[curSpace];
+    return (acc - sp.base) / (sp.ceil - sp.base);
+  }
+
+  // ---------- canvases ----------
+  const land = document.getElementById('nas-land');
+  const chart = document.getElementById('nas-chart');
+  const lc = land.getContext('2d');
+  const cc = chart.getContext('2d');
+  function fit(cnv) {
+    const dpr = window.devicePixelRatio || 1;
+    const r = cnv.getBoundingClientRect();
+    cnv.width = Math.round(r.width * dpr);
+    cnv.height = Math.round(r.height * dpr);
+    cnv.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { w: r.width, h: r.height };
+  }
+  let LW, LH, CW, CH;
+
+  function drawLandscape() {
+    const d = fit(land); LW = d.w; LH = d.h;
+    const step = 5;
+    for (let px = 0; px < LW; px += step) {
+      for (let py = 0; py < LH; py += step) {
+        const c = grad(accNorm(trueAcc(px / LW, py / LH)));
+        lc.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+        lc.fillRect(px, py, step, step);
+      }
+    }
+  }
+  function plotPoint(x, y, best) {
+    const px = x * LW, py = y * LH;
+    lc.beginPath();
+    lc.arc(px, py, best ? 6 : 2.4, 0, Math.PI * 2);
+    if (best) {
+      lc.fillStyle = '#fff';
+      lc.shadowColor = '#fff'; lc.shadowBlur = 10;
+    } else {
+      lc.fillStyle = 'rgba(255,255,255,0.65)';
+      lc.shadowBlur = 0;
+    }
+    lc.fill(); lc.shadowBlur = 0;
+  }
+
+  function drawChart(history) {
+    const d = fit(chart); CW = d.w; CH = d.h;
+    cc.clearRect(0, 0, CW, CH);
+    const padL = 40, padB = 24, padT = 12, padR = 10;
+    const x0 = padL, x1 = CW - padR, y0 = CH - padB, y1 = padT;
+    // axes
+    cc.strokeStyle = 'rgba(255,255,255,0.15)'; cc.lineWidth = 1;
+    cc.beginPath(); cc.moveTo(x0, y1); cc.lineTo(x0, y0); cc.lineTo(x1, y0); cc.stroke();
+    cc.fillStyle = 'rgba(255,255,255,0.45)'; cc.font = '10px ui-monospace, monospace';
+    const sp = SPACE[curSpace];
+    for (let g = 0; g <= 4; g++) {
+      const acc = sp.base + (sp.ceil - sp.base) * (g / 4);
+      const yy = lerp(y0, y1, g / 4);
+      cc.fillText(acc.toFixed(0) + '%', 6, yy + 3);
+      cc.strokeStyle = 'rgba(255,255,255,0.06)';
+      cc.beginPath(); cc.moveTo(x0, yy); cc.lineTo(x1, yy); cc.stroke();
+    }
+    cc.fillText('0', x0 - 2, y0 + 16);
+    cc.fillText(BUDGET + ' GPU-h', x1 - 48, y0 + 16);
+    if (!history.length) return;
+    cc.strokeStyle = '#19b59b'; cc.lineWidth = 2; cc.beginPath();
+    history.forEach((p, i) => {
+      const xx = lerp(x0, x1, Math.min(1, p.cost / BUDGET));
+      const yy = lerp(y0, y1, accNorm(p.acc));
+      i ? cc.lineTo(xx, yy) : cc.moveTo(xx, yy);
+    });
+    cc.stroke();
+    const last = history[history.length - 1];
+    const lx = lerp(x0, x1, Math.min(1, last.cost / BUDGET));
+    const ly = lerp(y0, y1, accNorm(last.acc));
+    cc.fillStyle = '#19b59b'; cc.beginPath(); cc.arc(lx, ly, 3.5, 0, Math.PI * 2); cc.fill();
+  }
+
+  // ---------- state ----------
+  const sel = { space: 'chain', algo: 'random', eval: 'full' };
+  let running = false, raf = 0;
+  let iter, cost, bestM, best, history, pop;
+
+  const $ = (id) => document.getElementById(id);
+  function readSel() {
+    document.querySelectorAll('.nas-group').forEach((g) => {
+      const k = g.getAttribute('data-group');
+      const a = g.querySelector('.nas-pill.active');
+      if (a) sel[k] = a.getAttribute('data-id');
+    });
+  }
+
+  function resetRun() {
+    cancelAnimationFrame(raf); running = false;
+    iter = 0; cost = EVAL[sel.eval].upfront; bestM = -1;
+    best = null; history = []; pop = [];
+    if (curSpace !== sel.space) { buildLandscape(sel.space); calibrate(); }
+    drawLandscape();
+    drawChart(history);
+    updateStats();
+    $('nas-go').textContent = '▶ Run search';
+    $('nas-caption').textContent = '';
+  }
+
+  function propose() {
+    const a = sel.algo;
+    if (a === 'random' || pop.length < 6) return { x: Math.random(), y: Math.random() };
+    if (a === 'evo') {
+      // tournament over a recent window, then mutate
+      const win = pop.slice(-25);
+      let p = win[(Math.random() * win.length) | 0];
+      for (let k = 0; k < 3; k++) {
+        const q = win[(Math.random() * win.length) | 0];
+        if (q.m > p.m) p = q;
+      }
+      return { x: clamp(p.x + randn() * 0.09, 0, 1), y: clamp(p.y + randn() * 0.09, 0, 1) };
+    }
+    if (a === 'rl') {
+      if (Math.random() < 0.4) return { x: Math.random(), y: Math.random() };
+      return { x: clamp(best.x + randn() * 0.12, 0, 1), y: clamp(best.y + randn() * 0.12, 0, 1) };
+    }
+    // bo — sample-efficient: mostly tight exploitation, some exploration
+    if (Math.random() < 0.22) return { x: Math.random(), y: Math.random() };
+    return { x: clamp(best.x + randn() * 0.05, 0, 1), y: clamp(best.y + randn() * 0.05, 0, 1) };
+  }
+
+  function updateStats() {
+    $('nas-n').textContent = iter;
+    $('nas-cost').textContent = cost.toFixed(1);
+    $('nas-acc').textContent = best ? best.t.toFixed(2) + '%' : '—';
+    $('nas-wall').textContent = best ? (cost / 8).toFixed(1) + ' h' : '—';
+  }
+
+  function step() {
+    const ev = EVAL[sel.eval];
+    const perFrame = sel.eval === 'full' ? 1 : sel.eval === 'early' ? 3 : 8;
+    for (let k = 0; k < perFrame; k++) {
+      if (cost >= BUDGET || iter >= MAX_ITERS) { finish(); return; }
+      const pt = propose();
+      const t = trueAcc(pt.x, pt.y);
+      const m = clamp(t + randn() * ev.noise, 0, 100);
+      const rec = { x: pt.x, y: pt.y, t, m };
+      pop.push(rec);
+      if (m > bestM) { bestM = m; best = rec; }
+      cost += ev.cost; iter++;
+      plotPoint(pt.x, pt.y, false);
+      history.push({ cost, acc: best.t });
+    }
+    if (best) plotPoint(best.x, best.y, true);
+    drawChart(history);
+    updateStats();
+    if (running) raf = requestAnimationFrame(step);
+  }
+
+  function finish() {
+    running = false;
+    $('nas-go').textContent = '▶ Run search';
+    if (best) {
+      const sName = document.querySelector('.nas-group[data-group="space"] .nas-pill.active strong').textContent;
+      $('nas-caption').textContent =
+        `${sName}: ${best.t.toFixed(2)}% from ${iter} trials · ${cost.toFixed(1)} GPU-h`;
+    }
+  }
+
+  function run() {
+    if (running) { running = false; cancelAnimationFrame(raf); $('nas-go').textContent = '▶ Resume'; return; }
+    readSel();
+    if (curSpace !== sel.space || !history) resetRun();
+    if (cost >= BUDGET || iter >= MAX_ITERS) resetRun();
+    running = true; $('nas-go').textContent = '⏸ Pause';
+    raf = requestAnimationFrame(step);
+  }
+
+  // ---------- wire up ----------
+  document.querySelectorAll('.nas-group').forEach((g) => {
+    g.querySelectorAll('.nas-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        g.querySelectorAll('.nas-pill').forEach((p) => { p.classList.remove('active'); p.setAttribute('aria-pressed', 'false'); });
+        pill.classList.add('active');
+        pill.setAttribute('aria-pressed', 'true');
+        readSel();
+        resetRun();
+      });
+    });
+  });
+  $('nas-go').addEventListener('click', run);
+  $('nas-reset').addEventListener('click', resetRun);
+  window.addEventListener('resize', () => { if (!running) { drawLandscape(); drawChart(history || []); } });
+
+  buildLandscape('chain'); calibrate();
+  readSel();
+  resetRun();
+</script>

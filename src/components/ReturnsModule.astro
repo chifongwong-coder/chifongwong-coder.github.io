@@ -1,0 +1,52 @@
+---
+import { latest, series, markets, lastUpdated } from '../data/returns';
+import { cardBodyHTML } from '../lib/returns-core';
+import { site } from '../data/site';
+
+// Build-time render = fallback shown before JS runs / if the fetch fails.
+const cards = markets.map((m) => ({
+  ...m,
+  bodyHTML: cardBodyHTML(latest(m.key), series(m.key, 14)),
+}));
+const endpoint = site.returnsEndpoint;
+---
+<div class="pnl-grid" data-endpoint={endpoint}>
+  {cards.map((c) => (
+    <div class="pnl-card" data-market={c.key}>
+      <div class="market"><span class={`dot ${c.key}`}></span>{c.label}</div>
+      <div class="pnl-body" data-role="body" set:html={c.bodyHTML} />
+    </div>
+  ))}
+</div>
+<p class="pnl-note">
+  Daily return rate · percentage only.
+  <span data-role="status">Updated {lastUpdated}.</span>
+</p>
+
+<script>
+  import { sortHistory, latest, series, cardBodyHTML, tableRowsHTML } from '../lib/returns-core';
+
+  document.querySelectorAll('.pnl-grid[data-endpoint]').forEach((grid) => {
+    const endpoint = grid.getAttribute('data-endpoint');
+    if (!endpoint) return;
+    fetch(endpoint, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((raw) => {
+        const history = sortHistory(Array.isArray(raw.entries) ? raw.entries : []);
+        if (!history.length) return;
+        grid.querySelectorAll('.pnl-card').forEach((card) => {
+          const m = card.getAttribute('data-market');
+          const body = card.querySelector('[data-role="body"]');
+          if (m && body) body.innerHTML = cardBodyHTML(latest(history, m), series(history, m, 14));
+        });
+        const tbody = document.querySelector('[data-role="pnl-table-body"]');
+        if (tbody) tbody.innerHTML = tableRowsHTML(history);
+        const status = document.querySelector('[data-role="status"]');
+        const upd = raw._updated || history[history.length - 1].date;
+        if (status && upd) status.textContent = 'Live · updated ' + upd;
+      })
+      .catch(() => {
+        /* network/parse failure — keep the build-time fallback already on screen */
+      });
+  });
+</script>

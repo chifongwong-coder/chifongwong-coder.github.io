@@ -1,0 +1,45 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { papers } from '../data/research';
+---
+<BaseLayout title="Research" description="Publications and research in deep learning, generative models, and AutoML.">
+  <section class="hero" style="margin-bottom:40px">
+    <h1>Research</h1>
+    <p class="tagline">
+      Peer-reviewed publications across metric learning, AutoML, generative
+      modeling, and distributed systems. First-author work is highlighted.
+    </p>
+  </section>
+
+  <section class="section">
+    {papers.map((p) => (
+      <article class="paper">
+        <div class="paper-top">
+          <h3>{p.title}</h3>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            {p.role === 'first' ? (
+              <span class="badge first">1st author</span>
+            ) : (
+              <span class="badge">co-author</span>
+            )}
+            {p.status === 'under-review' && <span class="badge review">under review</span>}
+          </div>
+        </div>
+        <p class="meta"><span class="venue">{p.venue}</span> · {p.year}</p>
+        {p.summary && <p class="summary">{p.summary}</p>}
+        {p.links && p.links.length > 0 && (
+          <div class="links">
+            {p.links.map((l) => (
+              <a href={l.url} target="_blank" rel="noopener">↗ {l.label}</a>
+            ))}
+          </div>
+        )}
+        {p.tags && (
+          <div class="tags">
+            {p.tags.map((t) => <span class="tag">{t}</span>)}
+          </div>
+        )}
+      </article>
+    ))}
+  </section>
+</BaseLayout>

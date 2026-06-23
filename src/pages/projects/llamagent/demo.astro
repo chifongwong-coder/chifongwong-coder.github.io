@@ -1,0 +1,388 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+// Pluggable modules (Core is always on). Toggling these changes how the
+// predefined task is handled — the whole point of LlamAgent.
+const modules = [
+  { id: 'planning', name: 'Planning', role: 'DAG task decomposition' },
+  { id: 'tools', name: 'Tools', role: 'File / web tools · path-classified writes' },
+  { id: 'retrieval', name: 'Retrieval', role: 'RAG over a knowledge base' },
+  { id: 'memory', name: 'Memory', role: 'Structured fact memory · auto-recall' },
+  { id: 'child', name: 'Child Agents', role: 'Parallel sub-agents' },
+  { id: 'safety', name: 'Safety', role: 'Guardrail checks' },
+];
+const questions = [
+  { id: 'q1', prompt: 'Research flow-matching models and summarize the state of the art.' },
+  { id: 'q2', prompt: 'Find and fix the failing test in utils.py.' },
+  { id: 'q3', prompt: 'Draft a short blog post on agentic RL.' },
+];
+---
+<BaseLayout title="LlamAgent · Demo" description="Interactive demo: snap LlamAgent modules on and off and watch the same task get handled differently.">
+  <a href={`${base}/projects`} class="dim mono" style="font-size:0.85rem">← Projects</a>
+
+  <section class="lg-hero">
+    <h1>Start with nothing. Add only what you need.</h1>
+    <p class="tagline">A bare agent already answers. Snap modules on and watch the <i>same</i> task get handled differently — planning, tools, memory, sub-agents.</p>
+    <p class="lg-disclaimer mono">Fully scripted walkthrough · predefined questions and responses, no live model or API call — it illustrates how each module changes the agent's behavior.</p>
+  </section>
+
+  <div class="lg-label mono">Modules <span class="dim">· click to snap on / off</span></div>
+  <div class="lg-mods">
+    <div class="lg-chip core" data-mod="core"><strong>Core</strong><span>bare agent</span></div>
+    {modules.map((m) => (
+      <button class="lg-chip" data-mod={m.id} type="button" aria-pressed="false"><strong>{m.name}</strong><span>{m.role}</span></button>
+    ))}
+  </div>
+
+  <div class="lg-label mono" style="margin-top:18px">Task</div>
+  <div class="lg-qs">
+    {questions.map((q, i) => (
+      <button class={`lg-q ${i === 0 ? 'active' : ''}`} data-q={q.id} type="button" aria-pressed={i === 0 ? 'true' : 'false'} aria-current={i === 0 ? 'true' : 'false'}>{q.prompt}</button>
+    ))}
+  </div>
+
+  <div class="lg-run">
+    <button id="lg-go" class="btn btn-primary" type="button">▶ Run agent</button>
+    <button id="lg-reset" class="btn" type="button">Reset</button>
+    <span id="lg-caption" class="mono dim"></span>
+  </div>
+
+  <div class="lg-viz">
+    <div class="lg-panel">
+      <div class="lg-phead mono">Agent trace</div>
+      <div id="lg-trace" class="lg-trace mono"></div>
+    </div>
+    <div class="lg-side">
+      <div class="lg-panel">
+        <div class="lg-phead mono">Answer</div>
+        <div id="lg-answer" class="lg-answer">—</div>
+      </div>
+      <div class="lg-stats">
+        <div class="lg-stat"><span class="mono dim">Steps</span><b id="lg-steps">0</b></div>
+        <div class="lg-stat"><span class="mono dim">Tool calls</span><b id="lg-tools">0</b></div>
+        <div class="lg-stat"><span class="mono dim">Sub-agents</span><b id="lg-subs">0</b></div>
+        <div class="lg-stat"><span class="mono dim">Modules active</span><b id="lg-active">0</b></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="soft" style="font-size:0.9rem;max-width:760px">
+    With no modules, the agent still answers — straight from the model. Add
+    <b>Planning</b> and it decomposes the task into a DAG; add <b>Retrieval</b> and
+    the answer gets grounded in sources; add <b>Tools</b> and it reads, writes
+    (path-classified, journalled) and searches the web; add <b>Child Agents</b>
+    and it fans work out in parallel. Same core,
+    different module set — that is the framework.
+  </p>
+
+  <div class="lg-cta">
+    <a class="btn" href="https://github.com/chifongwong-coder" target="_blank" rel="noopener">GitHub ↗</a>
+    <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/markdown-studio/ieijpdcopbfedgjgghiopkenlklbkbok" target="_blank" rel="noopener">Built with this →</a>
+    <a class="btn" href={`${base}/projects`}>← All projects</a>
+  </div>
+</BaseLayout>
+
+<style>
+  .lg-hero { margin: 14px 0 16px; }
+  .lg-hero h1 { font-size: 1.7rem; margin: 0 0 6px; }
+  .lg-hero .tagline { margin: 0; }
+  .lg-disclaimer { font-size: 0.74rem; color: var(--text-dim); margin: 8px 0 0; }
+
+  .lg-label { font-size: .8rem; color: var(--text-dim); margin-bottom: 8px; }
+  .lg-mods { display: flex; flex-wrap: wrap; gap: 8px; }
+  .lg-chip {
+    text-align: left; border: 1px solid var(--border); background: var(--bg-soft);
+    border-radius: 10px; padding: 8px 12px; cursor: pointer; opacity: .5;
+    transition: opacity .15s, border-color .15s, background .15s, box-shadow .15s, transform .15s;
+    display: flex; flex-direction: column; gap: 1px; min-width: 88px;
+  }
+  .lg-chip strong { font-size: .85rem; }
+  .lg-chip span { font-size: .72rem; color: var(--text-dim); font-family: var(--mono); }
+  .lg-chip:hover { opacity: .8; }
+  .lg-chip.on { opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-soft)); }
+  .lg-chip.on strong { color: var(--accent); }
+  .lg-chip.core { opacity: 1; border-color: var(--text-dim); cursor: default; }
+  .lg-chip.firing { box-shadow: 0 0 0 2px var(--accent); transform: translateY(-2px); }
+
+  .lg-qs { display: grid; gap: 8px; }
+  .lg-q {
+    text-align: left; border: 1px solid var(--border); background: var(--bg-soft);
+    border-radius: 10px; padding: 9px 13px; cursor: pointer; font-size: .88rem; color: var(--text-soft);
+    transition: border-color .15s, color .15s;
+  }
+  .lg-q:hover { border-color: var(--text-dim); color: var(--text); }
+  .lg-q.active { border-color: var(--accent); color: var(--text); }
+
+  .lg-run { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 18px 0; }
+  #lg-caption { font-size: .82rem; }
+
+  .lg-viz { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 820px) { .lg-viz { grid-template-columns: 1fr; } }
+  .lg-side { display: grid; gap: 16px; align-content: start; }
+  .lg-panel { border: 1px solid var(--border); background: var(--bg-card); border-radius: var(--radius); padding: 14px; }
+  .lg-phead { font-size: .78rem; color: var(--text-soft); margin-bottom: 10px; }
+  .lg-trace { min-height: 320px; font-size: .8rem; line-height: 1.5; }
+  .lg-trace .row { padding: 4px 0; border-bottom: 1px solid var(--border-soft); color: var(--text-soft); opacity: 0; animation: lgIn .25s forwards; }
+  @keyframes lgIn { to { opacity: 1; } }
+  .lg-trace .tag { font-family: var(--mono); font-size: .72rem; padding: 1px 6px; border-radius: 5px; margin-right: 7px; border: 1px solid var(--border); color: var(--text-dim); }
+  .lg-trace .tag.mod { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .lg-trace .tag.warn { color: var(--warn); border-color: rgba(210, 153, 34, 0.5); }
+  .lg-answer { font-size: .9rem; color: var(--text); line-height: 1.6; }
+  .lg-answer p { margin: 0 0 10px; }
+  .lg-answer h4 { font-size: .8rem; margin: 14px 0 6px; color: var(--text); }
+  .lg-answer ul, .lg-answer ol { margin: 0 0 10px; padding-left: 20px; }
+  .lg-answer li { margin: 3px 0; }
+  .lg-answer a { color: var(--accent); text-decoration: underline; }
+  .lg-answer code { font-family: var(--mono); font-size: .82rem; background: var(--bg-soft); padding: 1px 5px; border-radius: 5px; }
+  .lg-answer pre { background: var(--bg-soft); border: 1px solid var(--border-soft); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 0 0 10px; }
+  .lg-answer pre code { background: none; padding: 0; }
+  .lg-note { font-size: .82rem; color: var(--text-soft); border-left: 2px solid color-mix(in srgb, var(--accent) 50%, var(--border)); padding-left: 10px; margin: 0 0 10px; }
+  .lg-warn { font-size: .82rem; color: var(--warn); border-left: 2px solid var(--warn); padding-left: 10px; margin: 0 0 10px; }
+  .lg-trace a { color: var(--accent); }
+  .lg-answer .adds { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .lg-answer .add { font-family: var(--mono); font-size: .72rem; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 6px; padding: 1px 7px; }
+  .lg-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .lg-stat { border: 1px solid var(--border-soft); border-radius: 10px; padding: 10px 12px; }
+  .lg-stat span { display: block; font-size: .72rem; margin-bottom: 3px; }
+  .lg-stat b { font-size: 1.2rem; }
+
+  @media (max-width: 720px) {
+    .lg-chip { padding-top: 11px; padding-bottom: 11px; }
+    .lg-q { padding-top: 11px; padding-bottom: 11px; }
+  }
+
+  .lg-cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 8px; padding-top: 22px; border-top: 1px solid var(--border-soft); }
+</style>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  const A = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+
+  const QUESTIONS = {
+    q1: {
+      children: ['researcher', 'analyst'],
+      steps: [
+        ['core', 'Parse request: research + summarize the state of the art in flow-matching models.'],
+        ['memory', 'on_context recall: preference is concise prose, keep the citations.'],
+        ['planning', 'Plan → DAG: gather sources → extract key claims → synthesize.'],
+        ['retrieval', 'Vector-search the knowledge base → 3 core papers (Lipman 2022, Liu 2022, Albergo 2023).'],
+        ['tools', 'web.search("flow matching tutorial") → top hits: ' + A('https://mlg.eng.cam.ac.uk/blog/2024/01/20/flow-matching.html', 'Cambridge MLG blog') + ', ' + A('https://github.com/facebookresearch/flow_matching', 'Meta flow_matching')],
+        ['child', 'Spawn child agents {researcher, analyst} (each scoped to its tool allowlist); analyst cross-checks the claims.'],
+        ['safety', 'Output guardrail: scan the composed answer — no unsafe content → ok.'],
+        ['core', 'Compose the final answer.'],
+      ],
+      answer: {
+        bare:
+          '<p><b>Flow matching</b> trains a generative model by regressing a time-dependent <i>velocity field</i> that transports a simple prior (Gaussian noise) to the data distribution along a probability path. Unlike diffusion, it optimizes a simple regression loss against a known target velocity — simulation-free and stable to train. At inference you integrate an ODE from noise to a sample.</p>' +
+          '<p>State of the art: <b>OT / conditional flow matching</b> gives straighter paths and fewer sampling steps; <b>rectified flow</b> straightens trajectories toward near one-step generation; and <b>stochastic interpolants</b> unify diffusion and flow matching in one framework.</p>',
+        sections: {
+          planning: '<h4>Outline</h4><ol><li>Objective &amp; training</li><li>Relation to diffusion</li><li>Variants: OT-CFM, rectified flow, interpolants</li><li>Sampling cost</li></ol>',
+          retrieval: '<h4>Sources</h4><ul>' +
+            '<li>' + A('https://arxiv.org/abs/2210.02747', 'Flow Matching for Generative Modeling') + ' — Lipman et al., 2022</li>' +
+            '<li>' + A('https://arxiv.org/abs/2209.03003', 'Rectified Flow') + ' — Liu et al., 2022</li>' +
+            '<li>' + A('https://arxiv.org/abs/2303.08797', 'Stochastic Interpolants') + ' — Albergo, Boffi &amp; Vanden-Eijnden, 2023</li></ul>',
+          tools: '<h4>From web search</h4><ul>' +
+            '<li>' + A('https://mlg.eng.cam.ac.uk/blog/2024/01/20/flow-matching.html', 'An Introduction to Flow Matching') + ' — Cambridge MLG</li>' +
+            '<li>' + A('https://github.com/facebookresearch/flow_matching', 'facebookresearch/flow_matching') + ' — reference implementation</li></ul>',
+          memory: (m) => '<p class="lg-note"><b>Memory</b> · formatted to your saved preference (concise' + ((m.retrieval || m.tools) ? ', cited' : '') + ').</p>',
+          child: (m) => '<p class="lg-note"><b>Sub-agents</b> · an <code>analyst</code> sub-agent ' +
+            ((m.retrieval || m.tools)
+              ? 'confirmed each claim maps to a cited source.'
+              : 'checked the claims for internal consistency (no sources to verify against).') + '</p>',
+          safety: (m) => '<p class="lg-note"><b>Safety</b> · ' +
+            ((m.retrieval || m.tools) ? 'links resolved, no unsafe content.' : 'no fabricated links were emitted, no unsafe content.') + '</p>',
+        },
+      },
+    },
+    q2: {
+      children: ['coder'],
+      steps: [
+        ['core', 'Parse request: find and fix the failing test in utils.py.'],
+        ['memory', 'on_context recall: window helpers in this repo are inclusive of both ends.'],
+        ['planning', 'Plan → DAG: reproduce → locate bug → patch → re-run.'],
+        ['retrieval', 'Retrieve utils.py and its docstring for the intended behavior.'],
+        ['tools', 'read_file(tests/test_utils.py); run_tests() via the sandboxed shell (Sandbox + Job) → 1 failed: test_window_sum.'],
+        ['child', 'Spawn child agent {coder} (scoped to read/write/patch); coder verifies the one-line fix.'],
+        ['safety', 'Output guardrail: edit confined to utils.py; re-run in the sandboxed shell → all green.'],
+        ['core', 'Apply patch and report.'],
+      ],
+      answer: {
+        bare:
+          '<p>Most likely an <b>off-by-one</b> in a window slice inside <code>utils.py</code> — but without reading the file or running the tests I can\'t confirm which line.</p>',
+        sections: {
+          planning: '<h4>Steps</h4><ol><li>Reproduce the failing test</li><li>Locate the slice bug</li><li>Patch and re-run</li></ol>',
+          tools: '<h4>Patch</h4><pre><code>- return sum(xs[i : i + w])\n+ return sum(xs[i : i + w + 1])</code></pre>' +
+            '<p>Re-ran the suite in the sandbox: <b>12 passed, 0 failed</b> (was 11 / 1).</p>',
+          retrieval: '<p class="lg-note"><b>Docs</b> · utils.py docstring confirms windows include both endpoints.</p>',
+          memory: '<p class="lg-note"><b>Memory</b> · consistent with the project\'s inclusive-window convention.</p>',
+          child: (m) => '<p class="lg-note"><b>Sub-agents</b> · a <code>coder</code> sub-agent ' +
+            (m.tools
+              ? 'approved the patch before applying.'
+              : 'reviewed the proposed change (not yet run).') + '</p>',
+          safety: '<p class="lg-note"><b>Safety</b> · change scoped to utils.py; executed only in the sandboxed shell.</p>',
+        },
+      },
+    },
+    q3: {
+      children: ['writer'],
+      steps: [
+        ['core', 'Parse request: draft a short blog post on agentic RL.'],
+        ['memory', 'on_context recall: author voice is technical, concrete, no hype.'],
+        ['planning', 'Plan → outline: hook → what it is → why now → example → close.'],
+        ['retrieval', 'Pull 3 references from the knowledge base (ReAct, Reflexion, Toolformer).'],
+        ['tools', 'web.search("agentic RL overview") → top hit: ' + A('https://lilianweng.github.io/posts/2023-06-23-agent/', 'Lilian Weng, LLM-Powered Autonomous Agents')],
+        ['child', 'Spawn child agent {writer} (scoped to read/write/patch) for a tightening pass.'],
+        ['safety', 'Output guardrail: scan the draft — citations real, no fabricated links → ok.'],
+        ['core', 'Assemble the draft.'],
+      ],
+      answer: {
+        bare:
+          '<p><b>Agentic RL</b> treats a language model as a <i>policy</i> that takes actions over many steps — calling tools, reading results, revising its plan — optimized against outcome rewards rather than next-token likelihood. The shift is from "predict the next token" to "act, observe, improve."</p>' +
+          '<p>Why now: coding, research, and ops tasks are <i>sequential</i> and <i>verifiable</i>. A reward as simple as "did the test pass?" lets an agent learn from its own trajectories instead of human labels — closing the loop between acting and learning.</p>',
+        sections: {
+          planning: '<h4>Outline</h4><ol><li>Hook: from next-token to acting</li><li>What agentic RL is</li><li>Why now — verifiable rewards</li><li>A worked example</li><li>Close</li></ol>',
+          retrieval: '<h4>References</h4><ul>' +
+            '<li>' + A('https://arxiv.org/abs/2210.03629', 'ReAct: Reasoning + Acting') + ' — Yao et al., 2022</li>' +
+            '<li>' + A('https://arxiv.org/abs/2303.11366', 'Reflexion') + ' — Shinn et al., 2023</li>' +
+            '<li>' + A('https://arxiv.org/abs/2302.04761', 'Toolformer') + ' — Schick et al., 2023</li></ul>',
+          tools: '<h4>From web search</h4><ul><li>' + A('https://lilianweng.github.io/posts/2023-06-23-agent/', 'LLM-Powered Autonomous Agents') + ' — Lilian Weng</li></ul>',
+          memory: '<p class="lg-note"><b>Memory</b> · drafted in your usual voice — technical, concrete, no hype.</p>',
+          child: '<p class="lg-note"><b>Sub-agents</b> · a <code>writer</code> sub-agent tightened the draft and removed two filler sentences.</p>',
+          safety: (m) => '<p class="lg-note"><b>Safety</b> · ' +
+            ((m.retrieval || m.tools) ? 'every citation is a real, resolving link.' : 'no fabricated links were emitted.') + '</p>',
+        },
+      },
+    },
+  };
+
+  // The code-fix task (q2) is verified by Tools (reading the file / running tests) and the
+  // docstring convention via Retrieval — so warn per-module when those are off.
+  const WARN = {
+    q2: {
+      retrieval: 'Retrieval off · the inclusive-window docstring that justifies the +1 fix is gone — the fix\'s correctness premise is unverified.',
+      tools: 'Tools off · the agent cannot read utils.py or run the tests, so this is an unverified guess — not a confirmed fix.',
+    },
+  };
+
+  // Knowledge tasks (research / drafting) are grounded only by Retrieval (a knowledge base) or
+  // Tools (live web). Memory is a separate module that stores preferences/facts, not world
+  // knowledge — so with neither Retrieval nor Tools the answer is pure parametric generation.
+  function computeWarns() {
+    const m = state.mods;
+    if (state.q === 'q2') return Object.keys(WARN.q2).filter((k) => !m[k]).map((k) => WARN.q2[k]);
+    if (!m.retrieval && !m.tools) return ['No Retrieval or Tools — this is pure model output from the model\'s parametric knowledge; nothing grounds or verifies it, so it may hallucinate.'];
+    return [];
+  }
+
+  const ORDER = ['planning', 'retrieval', 'tools', 'memory', 'child', 'safety'];
+  const state = { q: 'q1', mods: { planning: true, tools: true, retrieval: false, memory: false, child: false, safety: false } };
+  let timer = 0, running = false;
+
+  function syncChips() {
+    document.querySelectorAll('.lg-chip[data-mod]').forEach((c) => {
+      const m = c.getAttribute('data-mod');
+      if (m === 'core') return;
+      c.classList.toggle('on', !!state.mods[m]);
+      c.setAttribute('aria-pressed', state.mods[m] ? 'true' : 'false');
+    });
+    $('lg-active').textContent = Object.values(state.mods).filter(Boolean).length;
+  }
+
+  function activeSteps() {
+    return QUESTIONS[state.q].steps.filter(([m]) => m === 'core' || state.mods[m]);
+  }
+
+  function renderAnswer() {
+    const q = QUESTIONS[state.q];
+    let html = '';
+    computeWarns().forEach((t) => { html += `<p class="lg-warn">⚠ ${t}</p>`; });
+    html += q.answer.bare;
+    ORDER.forEach((m) => {
+      if (!state.mods[m]) return;
+      const sec = q.answer.sections[m];
+      if (!sec) return;
+      html += typeof sec === 'function' ? sec(state.mods) : sec;
+    });
+    const adds = ORDER.filter((m) => state.mods[m]);
+    html += adds.length
+      ? '<div class="adds">' + adds.map((m) => `<span class="add">+${m}</span>`).join('') + '</div>'
+      : '<div class="adds"><span class="add dim">bare model · no modules</span></div>';
+    $('lg-answer').innerHTML = html;
+  }
+
+  function reset() {
+    clearTimeout(timer); running = false;
+    $('lg-trace').innerHTML = '';
+    $('lg-steps').textContent = '0';
+    $('lg-tools').textContent = '0';
+    $('lg-subs').textContent = '0';
+    $('lg-go').textContent = '▶ Run agent';
+    $('lg-caption').textContent = '';
+    document.querySelectorAll('.lg-chip').forEach((c) => c.classList.remove('firing'));
+    syncChips();
+    $('lg-answer').innerHTML = '<span class="dim">Run the agent to generate its answer.</span>';
+  }
+
+  function run() {
+    if (running) return;
+    reset(); running = true;
+    $('lg-go').textContent = '· running ·';
+    const steps = activeSteps();
+    const warns = computeWarns();
+    if (warns.length) steps.splice(1, 0, ['warn', 'Capability check — ' + warns.join('  ·  ')]);
+    let k = 0, tools = 0, subs = 0;
+    const trace = $('lg-trace');
+    const playNext = () => {
+      if (k >= steps.length) {
+        running = false;
+        $('lg-go').textContent = '▶ Run agent';
+        document.querySelectorAll('.lg-chip').forEach((c) => c.classList.remove('firing'));
+        $('lg-caption').textContent = `${steps.length} steps · ${Object.values(state.mods).filter(Boolean).length} modules`;
+        renderAnswer();
+        return;
+      }
+      const [mod, text] = steps[k];
+      const cls = mod === 'core' ? '' : mod === 'warn' ? 'warn' : 'mod';
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = `<span class="tag ${cls}">${mod}</span>${text}`;
+      trace.appendChild(row);
+      trace.scrollTop = trace.scrollHeight;
+      // light up the firing module chip
+      document.querySelectorAll('.lg-chip').forEach((c) => c.classList.remove('firing'));
+      const chip = document.querySelector(`.lg-chip[data-mod="${mod}"]`);
+      if (chip) chip.classList.add('firing');
+      if (mod === 'tools') $('lg-tools').textContent = ++tools;
+      if (mod === 'child') { subs += (QUESTIONS[state.q].children || []).length; $('lg-subs').textContent = subs; }
+      $('lg-steps').textContent = ++k;
+      timer = setTimeout(playNext, 480);
+    };
+    playNext();
+  }
+
+  // wire up
+  document.querySelectorAll('.lg-chip[data-mod]').forEach((c) => {
+    const m = c.getAttribute('data-mod');
+    if (m === 'core') return;
+    c.addEventListener('click', () => { state.mods[m] = !state.mods[m]; reset(); });
+  });
+  document.querySelectorAll('.lg-q').forEach((q) => {
+    q.addEventListener('click', () => {
+      document.querySelectorAll('.lg-q').forEach((x) => {
+        const on = x === q;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-pressed', on ? 'true' : 'false');
+        x.setAttribute('aria-current', on ? 'true' : 'false');
+      });
+      state.q = q.getAttribute('data-q');
+      reset();
+    });
+  });
+  $('lg-go').addEventListener('click', run);
+  $('lg-reset').addEventListener('click', reset);
+
+  // Auto-run once on load so the panel shows a finished example instead of dead state.
+  run();
+</script>

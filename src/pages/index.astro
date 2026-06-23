@@ -1,0 +1,103 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+// import ReturnsModule from '../components/ReturnsModule.astro'; // trading temporarily hidden
+import { site, focusAreas } from '../data/site';
+import { projects } from '../data/projects';
+import { papers } from '../data/research';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const featured = projects.filter((p) => p.featured);
+const projHref = (p) =>
+  p.demoUrl ? (p.demoUrl.startsWith('/') ? `${base}${p.demoUrl}` : p.demoUrl) : `${base}/projects/${p.slug}`;
+const projExternal = (p) => !!(p.demoUrl && !p.demoUrl.startsWith('/'));
+const cardCue = (p) =>
+  !p.demoUrl ? 'View details →' : p.demoUrl.startsWith('/') ? 'Open interactive demo →' : 'Get it on the Chrome Web Store ↗';
+const recentPapers = papers.slice(0, 3);
+---
+<BaseLayout>
+  <!-- Hero -->
+  <section class="hero">
+    <h1>{site.name} <span class="zh">{site.nameZh}</span></h1>
+    <p class="role mono">{site.role}</p>
+    <p class="tagline">{site.tagline}</p>
+    <div class="social">
+      <a href={site.links.github} target="_blank" rel="noopener">↗ GitHub</a>
+      <a href={site.links.linkedin} target="_blank" rel="noopener">↗ LinkedIn</a>
+      <a href="#" class="email-reveal" data-addr={site.email} role="button" aria-label="Show email address">✉ Email</a>
+      <a href={`${base}/cv`}>▤ CV</a>
+    </div>
+  </section>
+
+  {/* Daily trading returns — temporarily hidden. To restore: uncomment this block AND the ReturnsModule import above, then renumber the sections below accordingly.
+  <section class="section">
+    <div class="section-head">
+      <span class="idx mono">00</span>
+      <h2>Yesterday's Return</h2>
+      <a href={`${base}/trading`} class="dim mono" style="margin-left:auto;font-size:0.85rem">history →</a>
+    </div>
+    <ReturnsModule />
+  </section>
+  */}
+
+  <!-- Featured projects -->
+  <section class="section">
+    <div class="section-head">
+      <span class="idx mono">01</span>
+      <h2>Selected Projects</h2>
+      <a href={`${base}/projects`} class="dim mono" style="margin-left:auto;font-size:0.85rem">all →</a>
+    </div>
+    <div class="grid grid-2">
+      {featured.map((p) => (
+        <a href={projHref(p)} class="card project-card project-link" {...(projExternal(p) ? { target: '_blank', rel: 'noopener' } : {})}>
+          <div class="ptop">
+            <h3>{p.name}</h3>
+            <span class={`badge ${p.status}`}>{p.status}</span>
+          </div>
+          <p class="pt mono">{p.tagline}</p>
+          <p>{p.description}</p>
+          <div class="tags">
+            {p.stack.slice(0, 4).map((s) => <span class="tag">{s}</span>)}
+          </div>
+          <div class="pd-more mono">{cardCue(p)}</div>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <!-- Recent research -->
+  <section class="section">
+    <div class="section-head">
+      <span class="idx mono">02</span>
+      <h2>Recent Research</h2>
+      <a href={`${base}/research`} class="dim mono" style="margin-left:auto;font-size:0.85rem">all →</a>
+    </div>
+    <div>
+      {recentPapers.map((p) => (
+        <div class="paper">
+          <div class="paper-top">
+            <h3>{p.title}</h3>
+            {p.role === 'first' && <span class="badge first">1st author</span>}
+            {p.status === 'under-review' && <span class="badge review">under review</span>}
+          </div>
+          <p class="meta"><span class="venue">{p.venue}</span> · {p.year}</p>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <!-- Focus areas -->
+  <section class="section">
+    <div class="section-head">
+      <span class="idx mono">03</span>
+      <h2>Focus</h2>
+    </div>
+    <div class="grid grid-3">
+      {focusAreas.map((f) => (
+        <div class="card focus-card">
+          <div class="icon">{f.icon}</div>
+          <h3>{f.title}</h3>
+          <p>{f.blurb}</p>
+        </div>
+      ))}
+    </div>
+  </section>
+</BaseLayout>
