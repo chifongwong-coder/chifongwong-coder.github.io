@@ -1,8 +1,8 @@
 ---
 title: "Two Levels at Which Verification Fails in Large Language Models"
-description: "Gameability vs. validity — the two distinct ways a passing check stops meaning what you wanted."
+description: "Gameability vs. validity: the two distinct ways a passing check stops meaning what you wanted."
 date: 2026-06-22
-tags: ["LLM evaluation", "Reward hacking", "Benchmarks", "RLHF", "Hallucination"]
+category: "Deep Learning"
 draft: false
 ---
 
@@ -20,7 +20,31 @@ The cheap routes sit wherever a check's score and its target come apart. A suite
 
 A fixed, deterministic check is not automatically safe here. The always-"yes" check and the memorizable suite are both fixed and both wide open. What a fixed rule does remove is one specific route, since you cannot talk a rule into a higher score the way you can a model asked to grade you. [DeepSeek-AI, 2025](#ref-deepseek-2025) used that, training against a rule-based reward on the final answer, because a reward model inside a large reinforcement-learning loop gets gamed. They did not make the check unbreakable; they removed the route that opens when the grader is itself a model.
 
-Picture a fishing net. You weave it tighter, with more and harder cases, balanced labels, held-out and adversarial sets, and the holes get fewer and smaller. You never reach none, but you get close enough that a well-woven check is rarely walked through, which is why strong models on a carefully built test seldom hard-code or bluff their way past it. [Gao et al., 2023](#ref-gao-2023) is the measured version of the failure when the net is loose. Train a reward model to imitate the reward you actually want, then optimize against it, and past a point the reward model's own score keeps climbing while the true reward it was meant to stand for turns over and falls, because the optimizer has found the reward model's holes. Weave the net tighter and that point moves out. This is the failure you can work down, never to zero but visibly, by building the check better.
+Picture a fishing net. You weave it tighter, with more and harder cases, balanced labels, held-out and adversarial sets, and the holes get fewer and smaller. You never reach none, but you get close enough that a well-woven check is rarely walked through, which is why strong models on a carefully built test seldom hard-code or bluff their way past it. [Gao et al., 2023](#ref-gao-2023) is the measured version of the failure when the net is loose. Train a reward model to imitate the reward you actually want, then optimize against it, and past a point the reward model's own score keeps climbing while the true reward it was meant to stand for turns over and falls, because the optimizer has found the reward model's holes.
+
+<svg viewBox="0 0 600 320" role="img" aria-labelledby="roho-title roho-desc" width="100%" style="max-width:540px;height:auto;display:block;margin:1.5rem auto;font-family:inherit;color:currentColor" xmlns="http://www.w3.org/2000/svg">
+  <title id="roho-title">Reward model overoptimization</title>
+  <desc id="roho-desc">As optimization against the check increases, the proxy score rises monotonically while the true reward rises, peaks, and declines. A tighter check pushes the peak further to the right.</desc>
+  <line x1="70" y1="44" x2="70" y2="270" stroke="currentColor" stroke-width="1.5"/>
+  <line x1="70" y1="270" x2="572" y2="270" stroke="currentColor" stroke-width="1.5"/>
+  <text x="62" y="50" text-anchor="end" fill="currentColor">reward</text>
+  <text x="320" y="296" text-anchor="middle" fill="currentColor">optimization against the check</text>
+  <path d="M70,250 C210,150 350,98 572,86" fill="none" stroke="currentColor" stroke-width="2.5"/>
+  <path d="M70,250 C160,175 235,130 295,130 C355,130 420,195 520,258" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="7 5"/>
+  <circle cx="295" cy="130" r="4" fill="currentColor"/>
+  <path d="M70,250 C185,165 290,112 400,112 C465,112 520,158 560,200" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2 5" opacity="0.45"/>
+  <circle cx="400" cy="112" r="3.5" fill="currentColor" opacity="0.45"/>
+  <line x1="92" y1="58" x2="120" y2="58" stroke="currentColor" stroke-width="2.5"/>
+  <text x="127" y="62" fill="currentColor">proxy (check) score</text>
+  <line x1="92" y1="80" x2="120" y2="80" stroke="currentColor" stroke-width="2.5" stroke-dasharray="7 5"/>
+  <text x="127" y="84" fill="currentColor">true reward</text>
+  <line x1="92" y1="102" x2="120" y2="102" stroke="currentColor" stroke-width="2" stroke-dasharray="2 5" opacity="0.6"/>
+  <text x="127" y="106" fill="currentColor" opacity="0.8">tighter check</text>
+</svg>
+
+Reward model overoptimization ([Gao et al., 2023](#ref-gao-2023)). Optimizing harder against the check keeps the proxy score climbing, while the true reward it stands for peaks and then falls once the optimizer reaches the check's holes. The lighter curve is the same run with a tighter check.
+
+Weave the net tighter and that point moves out. This is the failure you can work down, never to zero but visibly, by building the check better.
 
 ## Validity: when no test is the real problem
 
@@ -35,7 +59,15 @@ Otherwise the gap stays open, and it does so in two different ways. In the first
 
 ## What remains open
 
-The practical shape sorts by the target. Where the target is defined and a test can be widened to cover it, as in code and mathematics, both failures are workable: weave the check tight so the routes around close, and widen it toward the whole target until the test reaches the problem you face. Where the target is defined but too large to cover, the reasoning behind the riddle or the next unseen fact, you cannot widen toward the whole of it, only narrow what the model claims, training it to abstain where it cannot know ([Zhang et al., 2023](#ref-rtuning-2023)), the usual handle on hallucination. Where there is no defined target at all, for style, for preference, for being helpful or good, there is nothing to widen or abstain toward, only an approximation to write down, a rubric scoring the soft target criterion by criterion ([Gunjal et al., 2025](#ref-rar-2025)), and beneath it the alignment problem, since writing down what we actually mean is itself unsolved. Neither move closes the gap, and each pays a price: the rubric is a learned check with its own routes around, and a model tuned to refuse also refuses what it could have answered, refusal being one more surface it can learn instead of the substance, so an unseen question still draws a guess. So the gameability side you can keep working down, and on a carefully built check models today are hard to game; the validity side you can only balance, and only as far as the target stays definable at all.
+The practical shape sorts by the target.
+
+| Target type | What you can do | The price / what stays open |
+| --- | --- | --- |
+| Defined and coverable (code, math) | Weave the check tight so the routes around close, then widen it toward the whole target (more cases, full input space, step-checked proofs) | Step-level checking still frays where a step needs judgment rather than calculation ([Pandit et al., 2025](#ref-hard2verify-2025)) |
+| Defined but too large to cover (the riddle's reasoning, the next unseen fact) | Cannot widen toward the whole; narrow what the model claims, training it to abstain where it cannot know ([Zhang et al., 2023](#ref-rtuning-2023)) | Over-refusal: the model also declines what it could have answered, and an unseen question still draws a guess |
+| No defined target (style, preference, helpful, good) | Write down an approximation, a rubric scoring the soft target criterion by criterion ([Gunjal et al., 2025](#ref-rar-2025)) | The rubric is itself a learned, gameable check; beneath it the alignment problem stays unsolved |
+
+Where the target is defined and a test can be widened to cover it, as in code and mathematics, both failures are workable: weave the check tight so the routes around close, and widen it toward the whole target until the test reaches the problem you face. Where the target is defined but too large to cover, the reasoning behind the riddle or the next unseen fact, you cannot widen toward the whole of it, only narrow what the model claims, training it to abstain where it cannot know ([Zhang et al., 2023](#ref-rtuning-2023)), the usual handle on hallucination. Where there is no defined target at all, for style, for preference, for being helpful or good, there is nothing to widen or abstain toward, only an approximation to write down, a rubric scoring the soft target criterion by criterion ([Gunjal et al., 2025](#ref-rar-2025)), and beneath it the alignment problem, since writing down what we actually mean is itself unsolved. Neither move closes the gap, and each pays a price: the rubric is a learned check with its own routes around, and a model tuned to refuse also refuses what it could have answered, refusal being one more surface it can learn instead of the substance, so an unseen question still draws a guess. So the gameability side you can keep working down, and on a carefully built check models today are hard to game; the validity side you can only balance, and only as far as the target stays definable at all.
 
 Neither gap can yet be measured in a given case. For gameability, [Gao et al., 2023](#ref-gao-2023) gives a usable curve in one setting, optimizing against a learned reward, but nothing as clean exists for checks in general, where you cannot push the optimization far enough to watch the score and the target split. For validity there is no general measure of the distance between what a check certifies and what you meant, beyond building a second check aimed at that distance, the way HANS is aimed at the gap in its benchmark, which only hands the question to the second check's own validity. A passing check, then, certifies less than its number suggests, by an amount that depends on how tight the net was woven and on whether the test could be the real problem at all.
 

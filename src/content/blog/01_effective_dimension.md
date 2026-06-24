@@ -2,7 +2,7 @@
 title: "Effective Dimension and Structured Redundancy in LLMs"
 description: "Why over-parameterized models can be heavily compressed after training."
 date: 2026-06-15
-tags: ["Effective dimension", "Compression", "LoRA", "Quantization", "MoE", "Generalization"]
+category: "Deep Learning"
 draft: false
 ---
 
@@ -24,11 +24,39 @@ The key word is *effective*. Nominal dimension is what the architecture declares
 
 Redundancy is a single phenomenon, but it appears in five distinguishable forms. Each corresponds to a lever the field has learned to pull, and each maps onto a concrete, deployed method.
 
+| Form | Lever (the operation) | Deployed method | What redundancy it exploits |
+| --- | --- | --- | --- |
+| Directional | Confine the weight delta to a tiny subspace | LoRA | Fine-tuning's update lives in a low-rank subspace of the pretrained weights |
+| Dimensional | Project KV onto a low-dimensional latent and reconstruct | MLA (KV compression) | The Key/Value side is redundant across heads while the Query side stays diverse |
+| Numerical | Round weights to few bits | 4-bit quantization (GPTQ, AWQ) | A flat basin tolerates low-precision rounding; only ~1% of channels are salient |
+| Capacity | Transfer topology to a small model; activate few experts per token | Distillation, MoE | Capacity is conditionally redundant: most parameters are irrelevant to most inputs |
+| Solution-space | Average or arithmetic-combine task deltas | Model merging (DARE, TIES) | Task deltas are sparse and near-orthogonal, so they mostly do not interfere |
+
 ### 1. Directional redundancy: the update lives in a tiny subspace
 
 When you fine-tune a pretrained model, the *delta* between the new weights and the old ones is almost entirely low-dimensional. This is why LoRA works, and the usual explanation ("low rank saves parameters") describes the *what*, not the *why*.
 
-LoRA works because the information delta of adaptation already lives in an extremely low-dimensional subspace of the pretrained weight space ([Hu et al., 2021](#ref-hu-2021)). A rank of 8 frequently suffices to match full fine-tuning. The implication is that the overwhelming majority of the parameter updates in a full fine-tune are redundant: they carry no task-specific information that the rank-8 projection didn't already capture. A closely related measure, the *intrinsic dimensionality* of fine-tuning ([Aghajanyan et al., 2020](#ref-aghajanyan-2020)), agrees without being the same quantity (intrinsic dimension counts the degrees of freedom an optimizer needs; rank counts the dimensions a weight delta spans, and the two coincide only empirically). There exists a low-dimensional reparameterization of fine-tuning that is as effective as the full parameter space: optimizing only ~200 parameters reaches 90% of full-fine-tuning performance on MRPC for RoBERTa. Critically, *larger pretrained models have lower intrinsic dimension* after a fixed number of pretraining updates. Pretraining pays the dimensional cost in advance; "pre-training implicitly minimizes intrinsic dimension," in their words.
+LoRA works because the information delta of adaptation already lives in an extremely low-dimensional subspace of the pretrained weight space ([Hu et al., 2021](#ref-hu-2021)). A rank of 8 frequently suffices to match full fine-tuning. Concretely the update factors as ΔW = B A, where B is d×r and A is r×k with r ≪ d, k, so the trained parameters fall from d·k to r·(d+k). The implication is that the overwhelming majority of the parameter updates in a full fine-tune are redundant: they carry no task-specific information that the rank-8 projection didn't already capture. A closely related measure, the *intrinsic dimensionality* of fine-tuning ([Aghajanyan et al., 2020](#ref-aghajanyan-2020)), agrees without being the same quantity (intrinsic dimension counts the degrees of freedom an optimizer needs; rank counts the dimensions a weight delta spans, and the two coincide only empirically). There exists a low-dimensional reparameterization of fine-tuning that is as effective as the full parameter space: optimizing only ~200 parameters reaches 90% of full-fine-tuning performance on MRPC for RoBERTa. Critically, *larger pretrained models have lower intrinsic dimension* after a fixed number of pretraining updates. Pretraining pays the dimensional cost in advance; "pre-training implicitly minimizes intrinsic dimension," in their words.
+
+<svg viewBox="0 0 600 320" role="img" aria-labelledby="fig-lora-title fig-lora-desc" width="100%" style="max-width:560px;height:auto;display:block;margin:1.5rem auto;font-size:14px;">
+  <title id="fig-lora-title">LoRA low-rank decomposition of the weight update</title>
+  <desc id="fig-lora-desc">A large frozen weight matrix W is updated by a delta that factors into a tall thin matrix B of shape d by r and a wide thin matrix A of shape r by k, with r far smaller than d and k, so the trainable parameters occupy only a thin slice of the full square.</desc>
+  <rect x="40" y="70" width="180" height="180" fill="none" stroke="currentColor" stroke-width="2"/>
+  <text x="130" y="166" text-anchor="middle" fill="currentColor">W (frozen)</text>
+  <text x="130" y="58" text-anchor="middle" fill="currentColor" font-size="13">d x k</text>
+  <text x="248" y="166" text-anchor="middle" fill="currentColor" font-size="20">+</text>
+  <text x="430" y="58" text-anchor="middle" fill="currentColor">&#916;W = B A</text>
+  <rect x="300" y="70" width="40" height="180" fill="none" stroke="currentColor" stroke-width="2"/>
+  <text x="320" y="166" text-anchor="middle" fill="currentColor" font-size="13">B</text>
+  <text x="320" y="270" text-anchor="middle" fill="currentColor" font-size="13">d x r</text>
+  <text x="362" y="166" text-anchor="middle" fill="currentColor" font-size="20">&#183;</text>
+  <rect x="384" y="70" width="180" height="40" fill="none" stroke="currentColor" stroke-width="2"/>
+  <text x="474" y="95" text-anchor="middle" fill="currentColor" font-size="13">A</text>
+  <text x="474" y="130" text-anchor="middle" fill="currentColor" font-size="13">r x k</text>
+  <text x="474" y="210" text-anchor="middle" fill="currentColor" font-size="13">r &#8810; d, k</text>
+</svg>
+
+LoRA freezes W and learns only the update ΔW = B A. Because the rank r is far below d and k, the trainable factors B and A occupy a thin slice of the full square, so the update lives in a tiny subspace.
 
 The implication is that adaptation is not "learning a new function" but selecting a point on a low-dimensional manifold of functions the pretrained model already implicitly contains.
 
@@ -69,6 +97,28 @@ Why is the effective dimension so much smaller than the nominal one? The causal 
 
 **Over-parameterization buys a large exploration space.** With far more parameters than the task strictly requires, gradient descent has an enormous number of low-loss configurations to settle into. Crucially, in this regime the minima that SGD finds are overwhelmingly *flat*: wide basins rather than sharp pits. This is partly selection (sharp minima are unstable under SGD's noise and get filtered out) and partly counting (flat regions occupy vastly more volume).
 
+<svg viewBox="0 0 600 300" role="img" aria-labelledby="fig-minima-title fig-minima-desc" width="100%" style="max-width:540px;height:auto;display:block;margin:1.5rem auto;font-size:14px;">
+  <title id="fig-minima-title">Flat minimum versus sharp minimum</title>
+  <desc id="fig-minima-desc">Two loss basins reaching a similar low value: a wide, shallow-walled flat minimum and a narrow, steep sharp minimum. A horizontal step of the same size barely raises the loss in the flat basin but jumps sharply in the sharp basin.</desc>
+  <line x1="64" y1="48" x2="64" y2="244" stroke="currentColor" stroke-width="1.5"/>
+  <line x1="64" y1="244" x2="572" y2="244" stroke="currentColor" stroke-width="1.5"/>
+  <text x="56" y="54" text-anchor="end" fill="currentColor">loss</text>
+  <text x="568" y="262" text-anchor="end" fill="currentColor">weight space</text>
+  <text x="180" y="40" text-anchor="middle" fill="currentColor">flat minimum</text>
+  <text x="452" y="40" text-anchor="middle" fill="currentColor">sharp minimum</text>
+  <line x1="64" y1="214" x2="572" y2="214" stroke="currentColor" stroke-width="0.75" stroke-dasharray="5 5" opacity="0.4"/>
+  <path d="M 96 70 C 140 70, 160 212, 180 214 C 200 212, 220 70, 264 70" fill="none" stroke="currentColor" stroke-width="2"/>
+  <path d="M 418 70 C 438 70, 446 212, 452 216 C 458 212, 466 70, 486 70" fill="none" stroke="currentColor" stroke-width="2"/>
+  <circle cx="180" cy="214" r="3" fill="currentColor"/>
+  <line x1="180" y1="214" x2="214" y2="210" stroke="currentColor" stroke-width="1.4"/>
+  <circle cx="214" cy="210" r="3" fill="currentColor" opacity="0.5"/>
+  <circle cx="452" cy="216" r="3" fill="currentColor"/>
+  <line x1="452" y1="216" x2="486" y2="120" stroke="currentColor" stroke-width="1.4"/>
+  <circle cx="486" cy="120" r="3" fill="currentColor" opacity="0.5"/>
+</svg>
+
+A flat and a sharp minimum reaching the same low loss. In the flat basin a small step in weight space barely changes the loss, so many parameter settings encode the same function and the solution can be quantized, low-rank-projected, or merged with little damage. In the sharp basin the identical step sends the loss climbing, so the function is pinned to precise weights and resists compression.
+
 **Flat minima generalize.** This is the standard PAC-Bayes[^pacbayes] / minimum-description-length[^mdl] intuition: a flat minimum is one that can be specified with few bits, because nearby parameter settings are equally good and you don't need to pin the weights precisely. Low description length ⇒ better generalization. This intuition has recently been turned into a theorem for exactly the regime the thesis cares about: [Zakerinia et al., 2025](#ref-zakerinia-2025) derive the first *non-vacuous* PAC-Bayes generalization bounds for deep multi-task networks, by combining random expansion, weight compression, and PAC-Bayesian analysis, and show that high-accuracy multi-task solutions occupy a far smaller intrinsic dimension than single-task learning needs. The handwave between "low intrinsic dimension" and "good generalization" is now a derived bound, not just an analogy, and it lands directly on the case where one model carries several capabilities at once. (One caveat: "flatness" is not a coordinate-free quantity. [Dinh et al., 2017](#ref-dinh-2017) showed you can *reparameterize* a network, rescaling its weights in a way that leaves the input→output function identical (e.g. multiply one layer by 10 and divide the next by 10), and thereby make the very same minimum look arbitrarily 'sharp,' so naive flatness is a heuristic, not a theorem. The PAC-Bayes version survives this objection only when flatness is measured in a *parameterization-aware* way, one that is not fooled by such rescalings. The argument here therefore rests on this intuition rather than on a formal proof.)
 
 **Flat minima are compressible by construction.** Here the loop closes. A flat minimum is a region where many parameter configurations yield the same function. That is the *definition* of redundancy. Quantization, low-rank adaptation, pruning, and merging are all just different ways of choosing a *cheaper representative* of the flat region you already landed in. The lottery-ticket hypothesis ([Frankle & Carbin, 2019](#ref-frankle-2019)) is a related compressibility phenomenon (sparse and init-dependent rather than low-rank or flat, but telling the same story): inside the over-parameterized network there exists a small subnetwork that, trained in isolation from its original initialization, matches the whole. The winning ticket is the low-effective-dimension core that the over-parameterized lottery was needed to *find*, not to *contain*.
@@ -80,6 +130,23 @@ Stated in rate-distortion[^ratedistortion] terms: training operates in a high-ra
 These are pulled out of the flow because they bear most directly on practice.
 
 **1. "Bigger = easier to quantize" is true, but it is *not* the whole truth, and the missing variable is undertraining.** The familiar version has one variable: larger models have flatter minima and more *distributed* codes (information spread redundantly across many weights rather than concentrated in a few), so they degrade more gracefully under low-bit quantization, while smaller models have less slack to spend. The model-size half checks out empirically: across 1500+ checkpoints, quantization-induced degradation *shrinks* with model size ([Ouyang et al., 2024](#ref-ouyang-2024)). But the same study adds the second variable it leaves out: degradation *grows* with training tokens. A model trained on far more data has *spent* its numerical slack; the flat-basin headroom is consumed by training, not granted by scale alone. Scaling Laws for Precision ([Kumar et al., 2024](#ref-kumar-2024)) reaches the matching conclusion from the training side: post-training-quantization damage rises with pretraining data, to the point where additional data can become *actively harmful* if you intend to quantize, and there is a finite compute-optimal precision rather than an "arbitrarily low bits are fine" regime. This is not confined to post-training quantization either: a QAT scaling law ([Chen et al., 2025](#ref-chen-2025)) fits quantization error as a function of model size, data, and group size, and finds the same direction of effect, error falling with parameters but *rising* with training tokens, so the tokens-spend-your-slack relationship carries over from quantize-afterward to train-while-quantizing. So the full picture is two-dimensional: robustness scales *up* with parameters and *down* with tokens-per-parameter. "Bigger is easier to quantize" is shorthand that silently assumes fixed training intensity; today's heavily-overtrained small models are the worst case, which the one-variable view mispredicts. This is a genuine limit on the numerical-redundancy claim, not a footnote.
+
+<svg viewBox="0 0 600 340" role="img" aria-labelledby="fig-quant-title fig-quant-desc" width="100%" style="max-width:560px;height:auto;display:block;margin:1.5rem auto;font-size:14px;">
+  <title id="fig-quant-title">Quantization degradation versus model size, for two training intensities</title>
+  <desc id="fig-quant-desc">Quantization-induced degradation falls as model size grows, shown by two downward curves. The heavily-trained curve sits above the lightly-trained one across the whole range, because more training tokens per parameter spend the model's numerical slack.</desc>
+  <line x1="90" y1="40" x2="90" y2="270" stroke="currentColor" stroke-width="1.5"/>
+  <line x1="90" y1="270" x2="560" y2="270" stroke="currentColor" stroke-width="1.5"/>
+  <text x="34" y="155" text-anchor="middle" fill="currentColor" transform="rotate(-90 34 155)">quantization degradation</text>
+  <text x="325" y="300" text-anchor="middle" fill="currentColor">model size (parameters)</text>
+  <path d="M 120 90 C 220 150, 320 195, 540 230" fill="none" stroke="currentColor" stroke-width="2.5"/>
+  <path d="M 120 175 C 220 215, 320 240, 540 256" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="6 5"/>
+  <line x1="380" y1="62" x2="416" y2="62" stroke="currentColor" stroke-width="2.5"/>
+  <text x="424" y="67" text-anchor="start" fill="currentColor" font-size="13">heavily trained</text>
+  <line x1="380" y1="92" x2="416" y2="92" stroke="currentColor" stroke-width="2.5" stroke-dasharray="6 5"/>
+  <text x="424" y="97" text-anchor="start" fill="currentColor" font-size="13">lightly trained</text>
+</svg>
+
+Quantization degradation falls as models grow, but the heavily-trained curve sits above the lightly-trained one everywhere: more tokens per parameter spend the numerical slack that scale provides, so today's overtrained small models are the worst case.
 
 **2. Training and inference have opposite redundancy needs.** Training *needs* redundancy: the large exploration space is what lets SGD find flat minima in the first place. Inference can *shed* it: the function you ended up with occupies a thin slice of that space, and serving it doesn't require the scaffolding that built it. This is why "train big, then compress" out-competed "train small directly" for a decade: because the two are not rival strategies for the same goal but methods matched to two phases with opposite requirements. Native low-bit training, discussed in point 3, is what puts this reading under pressure: if a model never needs the redundant exploration phase, the two-phase picture loses its footing.
 
